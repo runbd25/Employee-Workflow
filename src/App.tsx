@@ -449,7 +449,7 @@ export default function App() {
   const unreadNotificationsCount = buildTodayNotifications(employees, attendanceRecords, companySettings).length;
 
   return (
-    <div className="min-h-screen bg-[#F8F9FB] flex font-sans text-slate-800 antialiased selection:bg-purple-100 selection:text-[#5B32E5]">
+    <div className="min-h-screen bg-[#F8F9FB] flex font-sans text-slate-800 antialiased selection:bg-purple-100 selection:text-[#5B32E5] print:block print:bg-white print:min-h-0">
       {/* Left Sidebar Navigation */}
       <Sidebar
         activeTab={activeTab}
@@ -485,7 +485,7 @@ export default function App() {
         />
 
         {isLoadingData && (
-          <div className="px-8 pt-4 max-w-7xl mx-auto w-full">
+          <div className="px-8 pt-4 max-w-7xl mx-auto w-full print:hidden">
             <div className="inline-flex items-center space-x-2 bg-white border border-purple-100 text-[#5B32E5] px-4 py-2 rounded-xl text-xs font-bold shadow-2xs">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               <span>Loading live workforce data from Supabase...</span>
@@ -493,7 +493,7 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto">
+        <main className="flex-1 overflow-y-auto pb-8 print:overflow-visible print:pb-0">
           {activeTab === 'dashboard' && (
             <Dashboard
               employees={employees}
@@ -522,6 +522,7 @@ export default function App() {
               googleSheetsConfigured={isGoogleSheetsConfigured(integrationConfig)}
               onNavigateToEmployees={() => setActiveTab('employees')}
               showToast={showToast}
+              adminName={adminAccount.name}
             />
           )}
 

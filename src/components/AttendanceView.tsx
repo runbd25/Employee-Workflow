@@ -10,13 +10,16 @@ import {
   FileSpreadsheet,
   CheckCircle2,
   Loader2,
+  Printer,
 } from 'lucide-react';
 import {
   evaluateCheckInStatus,
   calculateShiftMetrics,
   formatTime12Hour,
   parseTimeToMinutes,
+  buildDailyReportData,
 } from '../utils/attendanceUtils';
+import { DailyAttendancePrintReport } from './DailyAttendancePrintReport';
 
 interface AttendanceViewProps {
   employees: Employee[];
@@ -32,11 +35,22 @@ interface AttendanceViewProps {
   googleSheetsConfigured?: boolean;
   onNavigateToEmployees?: () => void;
   showToast: (message: string, type?: 'success' | 'error') => void;
+  adminName?: string;
 }
 
 function getCurrentTime24(): string {
   const now = new Date();
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+function formatPrintTimestamp(date: Date): string {
+  return date.toLocaleString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export const AttendanceView: React.FC<AttendanceViewProps> = ({
@@ -53,12 +67,14 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   googleSheetsConfigured = false,
   onNavigateToEmployees,
   showToast,
+  adminName = 'Administrator',
 }) => {
   const todayStr = new Date().toISOString().split('T')[0];
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [filterDept, setFilterDept] = useState<string>('All');
   const [filterStatus, setFilterStatus] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [printedAt, setPrintedAt] = useState<string>(() => formatPrintTimestamp(new Date()));
 
   const { workStartTime, workEndTime, lateGraceMinutes = 0 } = companySettings;
   const defaultMetrics = calculateShiftMetrics(workStartTime, workEndTime, workStartTime, workEndTime);
@@ -358,8 +374,18 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const absentCount = Object.values(dailyMap).filter((r) => r.status === 'Absent').length;
   const leaveCount = Object.values(dailyMap).filter((r) => r.status === 'Leave').length;
 
+  const printReportSummary = buildDailyReportData(employees, dailyMap, workStartTime, workEndTime);
+
+  const handlePrintDailyReport = () => {
+    setPrintedAt(formatPrintTimestamp(new Date()));
+    requestAnimationFrame(() => {
+      window.print();
+    });
+  };
+
   return (
-    <div className="p-8 space-y-8 max-w-7xl mx-auto">
+    <div className="p-8 pb-8 space-y-8 max-w-7xl mx-auto print:p-0 print:max-w-none print:space-y-0">
+      <div className="space-y-8 print:hidden">
       {/* Top Banner with Date, Official Shift & Live Clock */}
       <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6">
         <div className="flex items-center space-x-4">
@@ -419,7 +445,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
             onClick={handleManualGoogleSync}
             disabled={employees.length === 0 || isSyncingSheets}
             title={googleSheetsConfigured ? 'Push today’s attendance to Google Sheets' : 'Configure Google Sheets Webhook URL in Settings'}
-            className="bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed text-emerald-700 border border-emerald-200 px-4 py-2.5 rounded-xl font-bold text-sm transition-colors flex items-center space-x-2 cursor-pointer"
+            className="bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed text-emerald-700 border border-emerald-200 px-4 py-2.5 rounded-xl font-bold text-sm transition-colors flex items-center space-x-2 cursor-pointer whitespace-nowrap"
           >
             {isSyncingSheets ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -427,6 +453,16 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               <FileSpreadsheet className="w-4 h-4" />
             )}
             <span>{isSyncingSheets ? 'Syncing...' : 'Sync to Google Sheet'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrintDailyReport}
+            title="Print single-page A4 Daily Office Attendance Report"
+            className="bg-[#5B32E5] hover:bg-[#4C24C9] text-white px-4 py-2.5 rounded-xl font-bold text-sm shadow-md transition-all flex items-center space-x-2 cursor-pointer whitespace-nowrap"
+          >
+            <Printer className="w-4 h-4 shrink-0" />
+            <span>Print Daily Report</span>
           </button>
         </div>
       </div>
@@ -723,6 +759,18 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
           </div>
         </div>
       )}
+      </div>
+
+      {/* Dedicated Single-Page A4 Printable Report */}
+      <DailyAttendancePrintReport
+        companyName={companySettings.companyName}
+        selectedDate={selectedDate}
+        workStartTime={workStartTime}
+        workEndTime={workEndTime}
+        summary={printReportSummary}
+        adminName={adminName}
+        printedAt={printedAt}
+      />
     </div>
   );
 };

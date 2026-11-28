@@ -30,7 +30,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <aside className="w-64 bg-white border-r border-slate-200 flex flex-col h-screen sticky top-0 shrink-0 select-none shadow-xs">
+    <aside className="w-64 bg-white border-r border-slate-200 flex flex-col h-screen sticky top-0 shrink-0 select-none shadow-xs print:hidden">
       {/* App Logo */}
       <div className="px-4 py-4 border-b border-slate-100 flex items-center space-x-2.5">
         <div className="h-9 px-1.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0">

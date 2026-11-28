@@ -1,4 +1,4 @@
-import { AttendanceStatus } from '../types';
+import { AttendanceRecord, AttendanceStatus, Employee } from '../types';
 
 /**
  * Parses a "HH:mm" 24-hour string into total minutes since midnight.
@@ -85,4 +85,87 @@ export function calculateShiftMetrics(
 export function formatBDT(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
   return `৳ ${safe.toLocaleString('en-US')}`;
+}
+
+export interface PrintableAttendanceRow {
+  sl: number;
+  employeeId: string;
+  employeeName: string;
+  role: string;
+  department: string;
+  status: AttendanceStatus;
+  checkInDisplay: string;
+  checkOutDisplay: string;
+  remarks: string;
+}
+
+export interface PrintableAttendanceSummary {
+  totalStaff: number;
+  presentCount: number;
+  lateCount: number;
+  absentCount: number;
+  leaveCount: number;
+  rows: PrintableAttendanceRow[];
+}
+
+/**
+ * Builds deterministic rows and summary counts for the 1-page printable Daily Office Attendance Report.
+ */
+export function buildDailyReportData(
+  employees: Employee[],
+  dailyMap: Record<string, Partial<AttendanceRecord>>,
+  workStartTime: string = '10:00',
+  workEndTime: string = '19:00'
+): PrintableAttendanceSummary {
+  let presentCount = 0;
+  let lateCount = 0;
+  let absentCount = 0;
+  let leaveCount = 0;
+
+  const rows: PrintableAttendanceRow[] = employees.map((emp, idx) => {
+    const rec = dailyMap[emp.id];
+    const status: AttendanceStatus =
+      rec?.status || (emp.status === 'On Leave' ? 'Leave' : 'Present');
+
+    if (status === 'Present') presentCount += 1;
+    else if (status === 'Late') lateCount += 1;
+    else if (status === 'Absent') absentCount += 1;
+    else if (status === 'Leave') leaveCount += 1;
+
+    const isOff = status === 'Absent' || status === 'Leave';
+    const rawIn = isOff ? undefined : rec?.checkInTime || workStartTime;
+    const rawOut = isOff ? undefined : rec?.checkOutTime || workEndTime;
+
+    const checkInDisplay = rawIn ? formatTime12Hour(rawIn) : '—';
+    const checkOutDisplay = rawOut ? formatTime12Hour(rawOut) : '—';
+
+    const noteParts: string[] = [];
+    if (rec?.notes && rec.notes.trim()) {
+      noteParts.push(rec.notes.trim());
+    }
+    if (!isOff && (rec?.overtimeHours ?? 0) > 0) {
+      noteParts.push(`+${Number(rec?.overtimeHours).toFixed(1)}h OT`);
+    }
+
+    return {
+      sl: idx + 1,
+      employeeId: emp.id,
+      employeeName: emp.name,
+      role: emp.role,
+      department: emp.department,
+      status,
+      checkInDisplay,
+      checkOutDisplay,
+      remarks: noteParts.length > 0 ? noteParts.join(' • ') : '—',
+    };
+  });
+
+  return {
+    totalStaff: employees.length,
+    presentCount,
+    lateCount,
+    absentCount,
+    leaveCount,
+    rows,
+  };
 }

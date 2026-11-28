@@ -44,7 +44,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const shiftStartFormatted = formatTime12Hour(companySettings.workStartTime);
 
   return (
-    <div className="p-8 space-y-8 max-w-7xl mx-auto">
+    <div className="p-8 pb-8 space-y-8 max-w-7xl mx-auto">
       {/* Welcome Banner */}
       <div className="bg-gradient-to-r from-[#5B32E5] to-[#7C53F5] rounded-3xl p-8 text-white shadow-xl shadow-indigo-500/10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6 relative overflow-hidden">
         <div className="absolute right-0 top-0 translate-x-12 -translate-y-12 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none" />
@@ -60,16 +60,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
               : 'Here is your daily overview of employee attendance, department metrics, and workforce activity for today.'}
           </p>
         </div>
-        <div className="flex items-center space-x-3 relative z-10">
+        <div className="flex items-center space-x-3 relative z-10 shrink-0">
           <button
+            type="button"
             onClick={() => setActiveTab('attendance')}
-            className="bg-white text-[#5B32E5] hover:bg-purple-50 px-5 py-3 rounded-xl font-bold text-sm shadow-md transition-all cursor-pointer"
+            className="bg-white text-[#5B32E5] hover:bg-purple-50 px-5 py-3 rounded-xl font-bold text-sm shadow-md transition-all cursor-pointer whitespace-nowrap"
           >
             Manage Attendance
           </button>
           <button
+            type="button"
             onClick={onOpenAddEmployee}
-            className="bg-purple-700/60 hover:bg-purple-700 text-white border border-white/20 px-5 py-3 rounded-xl font-bold text-sm backdrop-blur-md transition-all cursor-pointer"
+            className="bg-purple-700/60 hover:bg-purple-700 text-white border border-white/20 px-5 py-3 rounded-xl font-bold text-sm backdrop-blur-md transition-all cursor-pointer whitespace-nowrap"
           >
             + Add Employee
           </button>
@@ -136,17 +138,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </div>
 
       {/* Charts & Quick Activity Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
         {/* Attendance Trend Bar Chart */}
-        <div className="lg:col-span-2 bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs space-y-6">
-          <div className="flex items-center justify-between">
-            <div>
+        <div className="lg:col-span-2 bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col justify-between space-y-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
               <h3 className="text-lg font-bold text-slate-900">7-Day Attendance Trend</h3>
               <p className="text-xs text-slate-500 font-medium">Daily present employee count over the past week</p>
             </div>
             <button
+              type="button"
               onClick={() => setActiveTab('analytics')}
-              className="text-xs font-bold text-[#5B32E5] hover:underline flex items-center space-x-1 cursor-pointer"
+              className="text-xs font-bold text-[#5B32E5] hover:underline flex items-center space-x-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Detailed Analytics</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -207,9 +210,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* Quick Today's Status breakdown */}
         <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col justify-between space-y-6">
-          <div className="flex items-center justify-between">
-            <h3 className="text-lg font-bold text-slate-900">Today's Breakdown</h3>
-            <span className="text-xs font-semibold bg-purple-50 text-[#5B32E5] px-3 py-1 rounded-full">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-lg font-bold text-slate-900 whitespace-nowrap">Today's Breakdown</h3>
+            <span className="text-xs font-semibold bg-purple-50 text-[#5B32E5] px-3 py-1 rounded-full whitespace-nowrap shrink-0">
               {today}
             </span>
           </div>

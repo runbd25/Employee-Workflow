@@ -6,7 +6,9 @@ import {
   evaluateCheckInStatus,
   calculateShiftMetrics,
   formatBDT,
+  buildDailyReportData,
 } from './attendanceUtils';
+import { Employee } from '../types';
 
 test('parseTimeToMinutes validates 24-hour HH:mm strings', () => {
   assert.equal(parseTimeToMinutes('10:00'), 600);
@@ -61,4 +63,89 @@ test('formatBDT formats Bangladeshi Taka with ৳ symbol', () => {
   assert.equal(formatBDT(25000), '৳ 25,000');
   assert.equal(formatBDT(0), '৳ 0');
   assert.equal(formatBDT(125500), '৳ 125,500');
+});
+
+test('buildDailyReportData generates accurate SL rows, status counts, and 12h times', () => {
+  const mockEmployees: Employee[] = [
+    {
+      id: 'e1',
+      name: 'Ayesha Rahman',
+      role: 'Senior Engineer',
+      department: 'Engineering',
+      hiredDate: '2024-01-10',
+      email: 'ayesha@runbd.com',
+      phone: '+8801700000001',
+      salary: 65000,
+      address: 'Dhaka',
+      status: 'Active',
+      avatarUrl: '',
+    },
+    {
+      id: 'e2',
+      name: 'Tariq Hasan',
+      role: 'Operations Lead',
+      department: 'Operations',
+      hiredDate: '2024-03-15',
+      email: 'tariq@runbd.com',
+      phone: '+8801700000002',
+      salary: 45000,
+      address: 'Dhaka',
+      status: 'Active',
+      avatarUrl: '',
+    },
+    {
+      id: 'e3',
+      name: 'Nadia Islam',
+      role: 'HR Officer',
+      department: 'HR',
+      hiredDate: '2024-06-01',
+      email: 'nadia@runbd.com',
+      phone: '+8801700000003',
+      salary: 35000,
+      address: 'Dhaka',
+      status: 'Active',
+      avatarUrl: '',
+    },
+    {
+      id: 'e4',
+      name: 'Kamrul Mia',
+      role: 'Support Specialist',
+      department: 'Support',
+      hiredDate: '2024-08-12',
+      email: 'kamrul@runbd.com',
+      phone: '+8801700000004',
+      salary: 28000,
+      address: 'Dhaka',
+      status: 'On Leave',
+      avatarUrl: '',
+    },
+  ];
+
+  const report = buildDailyReportData(mockEmployees, {
+    e1: { status: 'Present', checkInTime: '09:52', checkOutTime: '19:30', overtimeHours: 0.5, notes: 'On time' },
+    e2: { status: 'Late', checkInTime: '10:22', checkOutTime: '19:00', notes: 'Traffic delay' },
+    e3: { status: 'Absent', notes: 'Unreachable' },
+  });
+
+  assert.equal(report.totalStaff, 4);
+  assert.equal(report.presentCount, 1);
+  assert.equal(report.lateCount, 1);
+  assert.equal(report.absentCount, 1);
+  assert.equal(report.leaveCount, 1);
+  assert.equal(report.rows.length, 4);
+
+  assert.equal(report.rows[0].sl, 1);
+  assert.equal(report.rows[0].checkInDisplay, '9:52 AM');
+  assert.equal(report.rows[0].checkOutDisplay, '7:30 PM');
+  assert.equal(report.rows[0].remarks, 'On time • +0.5h OT');
+
+  assert.equal(report.rows[1].status, 'Late');
+  assert.equal(report.rows[1].checkInDisplay, '10:22 AM');
+
+  assert.equal(report.rows[2].status, 'Absent');
+  assert.equal(report.rows[2].checkInDisplay, '—');
+  assert.equal(report.rows[2].checkOutDisplay, '—');
+
+  assert.equal(report.rows[3].status, 'Leave');
+  assert.equal(report.rows[3].checkInDisplay, '—');
 });
