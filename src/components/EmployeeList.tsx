@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Employee, Department } from '../types';
 import { Users, UserPlus, Search, MoreVertical, Mail, Phone, Calendar, Briefcase, ChevronLeft, ChevronRight, Edit3, Eye, Trash2, Download } from 'lucide-react';
 import { formatBDT } from '../utils/attendanceUtils';
+import { EmployeeAvatar } from './EmployeeAvatar';
 
 interface EmployeeListProps {
   employees: Employee[];
@@ -187,10 +188,12 @@ export const EmployeeList: React.FC<EmployeeListProps> = ({
                 <div>
                   <div className="flex items-start justify-between">
                     <div className="flex items-center space-x-3">
-                      <img
-                        src={emp.avatarUrl}
-                        alt={emp.name}
-                        className="w-14 h-14 rounded-2xl object-cover ring-2 ring-purple-100 shadow-sm"
+                      <EmployeeAvatar
+                        name={emp.name}
+                        avatarUrl={emp.avatarUrl}
+                        sizeClass="w-14 h-14"
+                        textSizeClass="text-base"
+                        className="ring-2 ring-purple-100 shadow-sm"
                       />
                       <div>
                         <h4

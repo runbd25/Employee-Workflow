@@ -42,9 +42,7 @@ export function mapRowToEmployee(row: SupabaseEmployeeRow): Employee {
     salary: Number(row.salary) || 0,
     address: row.address || '',
     status: validStatus,
-    avatarUrl:
-      row.photo_url ||
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+    avatarUrl: row.photo_url || '',
   };
 }
 

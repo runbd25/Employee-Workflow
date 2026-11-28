@@ -91,6 +91,7 @@ export interface PrintableAttendanceRow {
   sl: number;
   employeeId: string;
   employeeName: string;
+  avatarUrl: string;
   role: string;
   department: string;
   status: AttendanceStatus;
@@ -151,6 +152,7 @@ export function buildDailyReportData(
       sl: idx + 1,
       employeeId: emp.id,
       employeeName: emp.name,
+      avatarUrl: emp.avatarUrl || '',
       role: emp.role,
       department: emp.department,
       status,

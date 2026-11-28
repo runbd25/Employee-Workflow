@@ -1,6 +1,7 @@
 import React from 'react';
 import { AttendanceStatus } from '../types';
 import { PrintableAttendanceSummary, formatTime12Hour } from '../utils/attendanceUtils';
+import { EmployeeAvatar } from './EmployeeAvatar';
 
 interface DailyAttendancePrintReportProps {
   companyName: string;
@@ -158,7 +159,15 @@ export const DailyAttendancePrintReport: React.FC<DailyAttendancePrintReportProp
                     {row.sl}
                   </td>
                   <td className="border border-slate-300 py-1 px-2 font-bold text-slate-900">
-                    {row.employeeName}
+                    <div className="flex items-center space-x-2">
+                      <EmployeeAvatar
+                        name={row.employeeName}
+                        avatarUrl={row.avatarUrl}
+                        sizeClass="w-5 h-5"
+                        textSizeClass="text-[8px]"
+                      />
+                      <span>{row.employeeName}</span>
+                    </div>
                   </td>
                   <td className="border border-slate-300 py-1 px-2 text-slate-700">
                     <span className="font-semibold text-slate-800">{row.role}</span>

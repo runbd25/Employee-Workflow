@@ -20,6 +20,7 @@ import {
   buildDailyReportData,
 } from '../utils/attendanceUtils';
 import { DailyAttendancePrintReport } from './DailyAttendancePrintReport';
+import { EmployeeAvatar } from './EmployeeAvatar';
 
 interface AttendanceViewProps {
   employees: Employee[];
@@ -610,10 +611,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                         {/* Employee info */}
                         <td className="py-4 px-3">
                           <div className="flex items-center space-x-2.5">
-                            <img
-                              src={emp.avatarUrl}
-                              alt={emp.name}
-                              className="w-9 h-9 rounded-xl object-cover ring-2 ring-slate-100 shrink-0"
+                            <EmployeeAvatar
+                              name={emp.name}
+                              avatarUrl={emp.avatarUrl}
+                              sizeClass="w-9 h-9"
+                              textSizeClass="text-xs"
+                              className="ring-2 ring-slate-100"
                             />
                             <div className="min-w-0">
                               <p className="font-bold text-slate-900 leading-tight whitespace-nowrap">{emp.name}</p>

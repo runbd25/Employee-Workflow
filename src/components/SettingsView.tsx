@@ -19,12 +19,18 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  RotateCcw,
 } from 'lucide-react';
 import { validatePasswordChangeInput, changeAdminPassword } from '../services/auth';
 import { calculateShiftMetrics, formatTime12Hour } from '../utils/attendanceUtils';
 import {
+  DEFAULT_SUPABASE_URL,
+  DEFAULT_SUPABASE_ANON_KEY,
+  DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL,
   isValidHttpUrl,
   saveIntegrationConfig,
+  resetIntegrationConfigToDefaults,
+  hasCustomIntegrationOverrides,
   isSupabaseConfigured,
   isGoogleSheetsConfigured,
 } from '../services/integrations';
@@ -141,16 +147,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     e.preventDefault();
     setIntegrationStatus(null);
 
-    const trimmedUrl = supabaseUrl.trim();
-    const trimmedKey = supabaseAnonKey.trim();
-    const trimmedSheetUrl = googleSheetsUrl.trim();
+    const rawUrl = supabaseUrl.trim();
+    const rawKey = supabaseAnonKey.trim();
+    const rawSheetUrl = googleSheetsUrl.trim();
 
-    if (trimmedUrl && !isValidHttpUrl(trimmedUrl)) {
-      setIntegrationStatus({ ok: false, message: 'Please enter a valid Supabase Project URL (https://...).' });
-      return;
-    }
-
-    if ((trimmedUrl && !trimmedKey) || (!trimmedUrl && trimmedKey)) {
+    if ((rawUrl && !rawKey) || (!rawUrl && rawKey)) {
       setIntegrationStatus({
         ok: false,
         message: 'Provide both Supabase Project URL and Anon Public Key together.',
@@ -158,7 +159,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       return;
     }
 
-    if (trimmedSheetUrl && !isValidHttpUrl(trimmedSheetUrl)) {
+    const effectiveUrl = rawUrl || DEFAULT_SUPABASE_URL;
+    const effectiveKey = rawKey || DEFAULT_SUPABASE_ANON_KEY;
+    const effectiveSheetUrl = rawSheetUrl || DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL;
+
+    if (!isValidHttpUrl(effectiveUrl)) {
+      setIntegrationStatus({ ok: false, message: 'Please enter a valid Supabase Project URL (https://...).' });
+      return;
+    }
+
+    if (!isValidHttpUrl(effectiveSheetUrl)) {
       setIntegrationStatus({
         ok: false,
         message: 'Please enter a valid Google Apps Script Web App URL (https://...).',
@@ -169,38 +179,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setIsTestingConnection(true);
     try {
       const saved = saveIntegrationConfig({
-        supabaseUrl: trimmedUrl,
-        supabaseAnonKey: trimmedKey,
-        googleSheetsWebhookUrl: trimmedSheetUrl,
+        supabaseUrl: effectiveUrl,
+        supabaseAnonKey: effectiveKey,
+        googleSheetsWebhookUrl: effectiveSheetUrl,
         lastGoogleSheetsSyncAt: integrationConfig.lastGoogleSheetsSyncAt,
       });
 
-      if (trimmedUrl && trimmedKey) {
-        const result = await testSupabaseConnection(trimmedUrl, trimmedKey);
-        if (!result.ok) {
-          setIntegrationStatus(result);
-          if (result.needsSqlSetup) {
-            setShowSetupGuide(true);
-          }
-          showToast(result.message, 'error');
-          return;
+      setSupabaseUrl(saved.supabaseUrl);
+      setSupabaseAnonKey(saved.supabaseAnonKey);
+      setGoogleSheetsUrl(saved.googleSheetsWebhookUrl);
+
+      const result = await testSupabaseConnection(saved.supabaseUrl, saved.supabaseAnonKey);
+      if (!result.ok) {
+        setIntegrationStatus(result);
+        if (result.needsSqlSetup) {
+          setShowSetupGuide(true);
         }
-        await onIntegrationsUpdated(saved);
-        const sheetNote = trimmedSheetUrl ? ' Google Sheets webhook URL saved.' : '';
-        const successMsg = `${result.message}${sheetNote}`;
-        setIntegrationStatus({ ok: true, message: successMsg });
-        showToast('Supabase & integration settings saved!', 'success');
-      } else {
-        await onIntegrationsUpdated(saved);
-        const msg = trimmedSheetUrl
-          ? 'Google Sheets Apps Script webhook URL saved. Add Supabase credentials anytime to enable cloud database sync.'
-          : 'Integration settings cleared. Using local browser storage.';
-        setIntegrationStatus({ ok: true, message: msg });
-        showToast('Integration settings saved!', 'success');
+        showToast(result.message, 'error');
+        return;
       }
+
+      await onIntegrationsUpdated(saved);
+      const successMsg = `${result.message} Google Sheets webhook URL saved.`;
+      setIntegrationStatus({ ok: true, message: successMsg });
+      showToast('Supabase & Google Sheets settings saved!', 'success');
     } finally {
       setIsTestingConnection(false);
     }
+  };
+
+  const handleResetIntegrationsToDefaults = async () => {
+    const restored = resetIntegrationConfigToDefaults();
+    setSupabaseUrl(restored.supabaseUrl);
+    setSupabaseAnonKey(restored.supabaseAnonKey);
+    setGoogleSheetsUrl(restored.googleSheetsWebhookUrl);
+    await onIntegrationsUpdated(restored);
+    setIntegrationStatus({
+      ok: true,
+      message: 'Restored pre-configured RunBD Supabase & Google Sheets code defaults.',
+    });
+    showToast('Integration settings reset to code defaults!', 'success');
   };
 
   const handleCopySnippet = async (label: string, text: string) => {
@@ -248,16 +266,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const supabaseActive = isSupabaseConfigured({
-    supabaseUrl,
-    supabaseAnonKey,
-    googleSheetsWebhookUrl: googleSheetsUrl,
-  });
-  const sheetsActive = isGoogleSheetsConfigured({
-    supabaseUrl,
-    supabaseAnonKey,
-    googleSheetsWebhookUrl: googleSheetsUrl,
-  });
+  const activeConfigForBadges: IntegrationConfig = {
+    supabaseUrl: supabaseUrl.trim() || integrationConfig.supabaseUrl,
+    supabaseAnonKey: supabaseAnonKey.trim() || integrationConfig.supabaseAnonKey,
+    googleSheetsWebhookUrl: googleSheetsUrl.trim() || integrationConfig.googleSheetsWebhookUrl,
+  };
+  const supabaseActive = isSupabaseConfigured(activeConfigForBadges);
+  const sheetsActive = isGoogleSheetsConfigured(activeConfigForBadges);
+  const usingCustomOverrides = hasCustomIntegrationOverrides(activeConfigForBadges);
 
   return (
     <div className="p-8 space-y-8 max-w-7xl mx-auto">
@@ -300,7 +316,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   : 'bg-slate-100 text-slate-500 border-slate-200'
               }`}
             >
-              Supabase: {supabaseActive ? 'Configured' : 'Local Fallback'}
+              Supabase: {supabaseActive ? 'Configured & Active' : 'Pending'}
             </span>
             <span
               className={`text-xs font-bold px-3 py-1 rounded-full border ${
@@ -309,7 +325,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   : 'bg-slate-100 text-slate-500 border-slate-200'
               }`}
             >
-              Google Sheets: {sheetsActive ? 'Webhook Ready' : 'Not Set'}
+              Google Sheets: {sheetsActive ? 'Webhook Ready' : 'Pending'}
+            </span>
+            <span
+              className={`text-xs font-bold px-3 py-1 rounded-full border ${
+                usingCustomOverrides
+                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                  : 'bg-purple-50 text-[#5B32E5] border-purple-200'
+              }`}
+            >
+              {usingCustomOverrides ? 'Custom Override' : 'Code Defaults'}
             </span>
           </div>
         </div>
@@ -400,14 +425,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span>{showSetupGuide ? 'Hide SQL & Apps Script Setup Guide' : 'View Supabase SQL & Apps Script Setup Guide'}</span>
             </button>
 
-            <button
-              type="submit"
-              disabled={isTestingConnection}
-              className="bg-[#5B32E5] hover:bg-[#4C24C9] disabled:opacity-60 text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center space-x-2 cursor-pointer"
-            >
-              {isTestingConnection ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>{isTestingConnection ? 'Testing Connection...' : 'Test & Save Connection'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleResetIntegrationsToDefaults}
+                disabled={isTestingConnection}
+                className="bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 px-4 py-3 rounded-xl font-bold text-xs transition-all flex items-center space-x-2 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset to Code Defaults</span>
+              </button>
+
+              <button
+                type="submit"
+                disabled={isTestingConnection}
+                className="bg-[#5B32E5] hover:bg-[#4C24C9] disabled:opacity-60 text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center space-x-2 cursor-pointer"
+              >
+                {isTestingConnection ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>{isTestingConnection ? 'Testing Connection...' : 'Test & Save Connection'}</span>
+              </button>
+            </div>
           </div>
         </form>
 

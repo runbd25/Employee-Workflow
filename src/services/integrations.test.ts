@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isValidHttpUrl } from './integrations.ts';
+import {
+  DEFAULT_SUPABASE_URL,
+  DEFAULT_SUPABASE_ANON_KEY,
+  DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL,
+  getIntegrationConfig,
+  saveIntegrationConfig,
+  resetIntegrationConfigToDefaults,
+  hasCustomIntegrationOverrides,
+  isSupabaseConfigured,
+  isGoogleSheetsConfigured,
+  isValidHttpUrl,
+} from './integrations.ts';
 import {
   mapEmployeeToRow,
   mapRowToEmployee,
@@ -50,6 +61,80 @@ test('isValidHttpUrl accepts valid https/http URLs and rejects invalid values', 
   assert.equal(isValidHttpUrl(''), false);
 });
 
+test('getIntegrationConfig defaults to hardcoded constants and respects localStorage overrides and reset', () => {
+  const store = new Map<string, string>();
+  const prevStorage = (globalThis as unknown as { localStorage?: Storage }).localStorage;
+  (globalThis as unknown as { localStorage: Storage }).localStorage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+
+  try {
+    // 1. Empty localStorage -> hardcoded defaults immediately active
+    const initial = getIntegrationConfig();
+    assert.equal(initial.supabaseUrl, 'https://qqgezkeyrwptizphoxwf.supabase.co');
+    assert.equal(initial.supabaseAnonKey, DEFAULT_SUPABASE_ANON_KEY);
+    assert.equal(
+      initial.googleSheetsWebhookUrl,
+      'https://script.google.com/macros/s/AKfycbyiCzL1mqJul7_wzJGSuwABk9g1-sMRfufPUZOKxuSIjvFUPGcFw3ETs2FbMTvukhbb/exec'
+    );
+    assert.equal(isSupabaseConfigured(initial), true);
+    assert.equal(isGoogleSheetsConfigured(initial), true);
+    assert.equal(hasCustomIntegrationOverrides(initial), false);
+
+    // 2. Partial override in localStorage preserves custom value and falls back to code defaults for blank fields
+    store.set(
+      'workforce_integrations_v1',
+      JSON.stringify({
+        supabaseUrl: 'https://custom-override.supabase.co',
+        supabaseAnonKey: '',
+        googleSheetsWebhookUrl: '   ',
+      })
+    );
+    const partial = getIntegrationConfig();
+    assert.equal(partial.supabaseUrl, 'https://custom-override.supabase.co');
+    assert.equal(partial.supabaseAnonKey, DEFAULT_SUPABASE_ANON_KEY);
+    assert.equal(partial.googleSheetsWebhookUrl, DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL);
+    assert.equal(hasCustomIntegrationOverrides(partial), true);
+
+    // 3. Full save + reset restores exact code defaults
+    saveIntegrationConfig({
+      supabaseUrl: 'https://another-project.supabase.co',
+      supabaseAnonKey: 'custom_anon_key_1234567890',
+      googleSheetsWebhookUrl: 'https://script.google.com/macros/s/custom/exec',
+    });
+    assert.equal(hasCustomIntegrationOverrides(), true);
+
+    const restored = resetIntegrationConfigToDefaults();
+    assert.equal(restored.supabaseUrl, DEFAULT_SUPABASE_URL);
+    assert.equal(restored.supabaseAnonKey, DEFAULT_SUPABASE_ANON_KEY);
+    assert.equal(restored.googleSheetsWebhookUrl, DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL);
+    assert.equal(hasCustomIntegrationOverrides(restored), false);
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as unknown as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as unknown as { localStorage: Storage }).localStorage = prevStorage;
+    }
+  }
+});
+
 test('Supabase employee row mapping preserves all fields cleanly', () => {
   const row = mapEmployeeToRow(sampleEmployee);
   assert.equal(row.hired_date, '2026-11-28');
@@ -58,6 +143,9 @@ test('Supabase employee row mapping preserves all fields cleanly', () => {
 
   const mappedBack = mapRowToEmployee(row);
   assert.deepEqual(mappedBack, sampleEmployee);
+
+  const emptyPhotoMapped = mapRowToEmployee({ ...row, photo_url: '' });
+  assert.equal(emptyPhotoMapped.avatarUrl, '');
 });
 
 test('Supabase attendance row mapping preserves employee_name and hours cleanly', () => {

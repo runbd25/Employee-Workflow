@@ -1,15 +1,19 @@
 import { IntegrationConfig } from '../types';
+import {
+  DEFAULT_SUPABASE_URL,
+  DEFAULT_SUPABASE_ANON_KEY,
+  DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL,
+  DEFAULT_INTEGRATION_CONFIG,
+} from '../config/integrations';
+
+export {
+  DEFAULT_SUPABASE_URL,
+  DEFAULT_SUPABASE_ANON_KEY,
+  DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL,
+  DEFAULT_INTEGRATION_CONFIG,
+};
 
 const INTEGRATIONS_STORAGE_KEY = 'workforce_integrations_v1';
-
-function readEnvVar(name: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string {
-  try {
-    const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-    return (env?.[name] || '').trim();
-  } catch {
-    return '';
-  }
-}
 
 export function isValidHttpUrl(value: string): boolean {
   const trimmed = value.trim();
@@ -23,47 +27,34 @@ export function isValidHttpUrl(value: string): boolean {
 }
 
 export function getIntegrationConfig(): IntegrationConfig {
-  const envUrl = readEnvVar('VITE_SUPABASE_URL');
-  const envKey = readEnvVar('VITE_SUPABASE_ANON_KEY');
-
   if (typeof localStorage === 'undefined') {
-    return {
-      supabaseUrl: envUrl,
-      supabaseAnonKey: envKey,
-      googleSheetsWebhookUrl: '',
-    };
+    return { ...DEFAULT_INTEGRATION_CONFIG };
   }
 
   try {
     const raw = localStorage.getItem(INTEGRATIONS_STORAGE_KEY);
     if (!raw) {
-      return {
-        supabaseUrl: envUrl,
-        supabaseAnonKey: envKey,
-        googleSheetsWebhookUrl: '',
-      };
+      return { ...DEFAULT_INTEGRATION_CONFIG };
     }
     const parsed = JSON.parse(raw) as Partial<IntegrationConfig>;
     return {
-      supabaseUrl: (parsed.supabaseUrl ?? '').trim() || envUrl,
-      supabaseAnonKey: (parsed.supabaseAnonKey ?? '').trim() || envKey,
-      googleSheetsWebhookUrl: (parsed.googleSheetsWebhookUrl ?? '').trim(),
+      supabaseUrl: (parsed.supabaseUrl ?? '').trim() || DEFAULT_SUPABASE_URL,
+      supabaseAnonKey: (parsed.supabaseAnonKey ?? '').trim() || DEFAULT_SUPABASE_ANON_KEY,
+      googleSheetsWebhookUrl:
+        (parsed.googleSheetsWebhookUrl ?? '').trim() || DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL,
       lastGoogleSheetsSyncAt: parsed.lastGoogleSheetsSyncAt,
     };
   } catch {
-    return {
-      supabaseUrl: envUrl,
-      supabaseAnonKey: envKey,
-      googleSheetsWebhookUrl: '',
-    };
+    return { ...DEFAULT_INTEGRATION_CONFIG };
   }
 }
 
 export function saveIntegrationConfig(config: IntegrationConfig): IntegrationConfig {
   const normalized: IntegrationConfig = {
-    supabaseUrl: config.supabaseUrl.trim(),
-    supabaseAnonKey: config.supabaseAnonKey.trim(),
-    googleSheetsWebhookUrl: config.googleSheetsWebhookUrl.trim(),
+    supabaseUrl: config.supabaseUrl.trim() || DEFAULT_SUPABASE_URL,
+    supabaseAnonKey: config.supabaseAnonKey.trim() || DEFAULT_SUPABASE_ANON_KEY,
+    googleSheetsWebhookUrl:
+      config.googleSheetsWebhookUrl.trim() || DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL,
     lastGoogleSheetsSyncAt: config.lastGoogleSheetsSyncAt,
   };
   if (typeof localStorage !== 'undefined') {
@@ -84,6 +75,21 @@ export function clearIntegrationConfig(): void {
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem(INTEGRATIONS_STORAGE_KEY);
   }
+}
+
+export function resetIntegrationConfigToDefaults(): IntegrationConfig {
+  clearIntegrationConfig();
+  return getIntegrationConfig();
+}
+
+export function hasCustomIntegrationOverrides(
+  config: IntegrationConfig = getIntegrationConfig()
+): boolean {
+  return (
+    config.supabaseUrl.trim() !== DEFAULT_SUPABASE_URL ||
+    config.supabaseAnonKey.trim() !== DEFAULT_SUPABASE_ANON_KEY ||
+    config.googleSheetsWebhookUrl.trim() !== DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL
+  );
 }
 
 export function isSupabaseConfigured(config: IntegrationConfig = getIntegrationConfig()): boolean {

@@ -2,6 +2,7 @@ import React from 'react';
 import { Employee, AttendanceRecord } from '../types';
 import { X, Mail, Phone, Calendar, Briefcase, MapPin } from 'lucide-react';
 import { formatBDT } from '../utils/attendanceUtils';
+import { EmployeeAvatar } from './EmployeeAvatar';
 
 interface EmployeeDetailModalProps {
   employee: Employee | null;
@@ -45,11 +46,13 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
         {/* Profile Card Body */}
         <div className="px-8 pb-8 pt-0 relative">
           {/* Avatar */}
-          <div className="-mt-16 flex items-end justify-between">
-            <img
-              src={employee.avatarUrl}
-              alt={employee.name}
-              className="w-28 h-28 rounded-3xl object-cover ring-4 ring-white shadow-lg bg-white"
+          <div className="-mt-14 flex items-end justify-between">
+            <EmployeeAvatar
+              name={employee.name}
+              avatarUrl={employee.avatarUrl}
+              sizeClass="w-24 h-24"
+              textSizeClass="text-2xl"
+              className="ring-4 ring-white shadow-lg bg-white"
             />
             <span className={`text-xs px-4 py-1.5 rounded-full font-bold border ${badgeColor} shadow-xs`}>
               {employee.status}
