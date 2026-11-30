@@ -14,7 +14,7 @@ interface ToastProps {
 
 export const ToastContainer: React.FC<ToastProps> = ({ toasts, onDismiss }) => {
   return (
-    <div className="fixed bottom-6 right-6 z-50 space-y-3 max-w-sm w-full pointer-events-none print:hidden">
+    <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 z-40 space-y-2.5 sm:max-w-sm sm:w-full pointer-events-none print:hidden">
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onDismiss={onDismiss} />
       ))}
@@ -31,7 +31,7 @@ const ToastItem: React.FC<{ toast: ToastMessage; onDismiss: (id: string) => void
   }, [toast.id, onDismiss]);
 
   return (
-    <div className="pointer-events-auto flex items-center justify-between bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl border border-slate-800 animate-slide-up">
+    <div className="pointer-events-auto flex items-center justify-between bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg border border-slate-800 animate-slide-up">
       <div className="flex items-center space-x-3">
         {toast.type === 'success' ? (
           <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />

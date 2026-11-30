@@ -87,49 +87,54 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   const notifications = buildTodayNotifications(employees, attendanceRecords, companySettings);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-md w-full overflow-hidden animate-scale-up">
-        <div className="px-6 py-5 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Notifications"
+      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+    >
+      <div className="bg-white rounded-xl shadow-xl border border-slate-200/80 max-w-md w-full overflow-hidden animate-scale-up">
+        <div className="px-5 py-4 bg-slate-50/70 border-b border-slate-200/80 flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <Bell className="w-5 h-5 text-[#5B32E5]" />
-            <h3 className="text-base font-bold text-slate-900">Notifications</h3>
+            <Bell className="w-4 h-4 text-indigo-600" />
+            <h3 className="text-sm font-semibold text-slate-900">Notifications</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close notifications"
-            className="w-8 h-8 rounded-xl bg-white hover:bg-slate-200 border border-slate-200 flex items-center justify-center text-slate-500 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-4 max-h-96 overflow-y-auto">
+        <div className="p-5 space-y-3 max-h-96 overflow-y-auto">
           {notifications.length === 0 ? (
             <div className="py-8 text-center space-y-2">
-              <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                <Bell className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <Bell className="w-4 h-4" />
               </div>
-              <p className="text-sm font-bold text-slate-800">No new notifications</p>
+              <p className="text-sm font-semibold text-slate-800">No new notifications</p>
               <p className="text-xs text-slate-500">
                 Attendance alerts and daily summaries will appear here once records are logged.
               </p>
             </div>
           ) : (
             notifications.map((n) => (
-              <div key={n.id} className="p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-1">
+              <div key={n.id} className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900 flex items-center space-x-2">
+                  <span className="text-xs font-semibold text-slate-900 flex items-center space-x-2">
                     {n.type === 'warning' ? (
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
                     ) : n.type === 'success' ? (
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                     ) : (
-                      <Clock className="w-3.5 h-3.5 text-[#5B32E5]" />
+                      <Clock className="w-3.5 h-3.5 text-indigo-600" />
                     )}
                     <span>{n.title}</span>
                   </span>
-                  <span className="text-[11px] text-slate-400 font-medium">{n.time}</span>
+                  <span className="text-[11px] text-slate-400 font-medium tabular-nums">{n.time}</span>
                 </div>
                 <p className="text-xs text-slate-600 pl-5">{n.desc}</p>
               </div>
@@ -137,11 +142,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
           )}
         </div>
 
-        <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 text-center">
+        <div className="px-5 py-3 bg-slate-50/70 border-t border-slate-200/80 text-center">
           <button
             type="button"
             onClick={onClose}
-            className="text-xs font-bold text-[#5B32E5] hover:underline cursor-pointer"
+            className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer"
           >
             Close
           </button>

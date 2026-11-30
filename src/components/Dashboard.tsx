@@ -1,6 +1,14 @@
 import React from 'react';
 import { Employee, AttendanceRecord, CompanySettings } from '../types';
-import { Users, UserCheck, Clock, UserX, TrendingUp, ArrowRight, Award } from 'lucide-react';
+import {
+  Users,
+  UserCheck,
+  Clock,
+  UserX,
+  ArrowRight,
+  Plus,
+  CalendarCheck,
+} from 'lucide-react';
 import { getDateString } from '../data/initialData';
 import { formatTime12Hour } from '../utils/attendanceUtils';
 
@@ -20,6 +28,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenAddEmployee,
 }) => {
   const today = getDateString(0);
+  const formattedHeaderDate = new Date(`${today}T00:00:00`).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+
   const activeEmployees = employees.filter((e) => e.status === 'Active');
   const todayRecords = attendanceRecords.filter((r) => r.date === today);
 
@@ -29,12 +43,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const leaveCount = todayRecords.filter((r) => r.status === 'Leave').length;
 
   const totalActive = activeEmployees.length;
-  const attendanceRate = totalActive > 0 ? Math.round(((presentCount + lateCount) / totalActive) * 100) : 0;
+  const attendanceRate =
+    totalActive > 0 ? Math.round(((presentCount + lateCount) / totalActive) * 100) : 0;
 
-  // Calculate past 7 days attendance trend
+  // Past 7 days attendance trend
   const past7Days = Array.from({ length: 7 }, (_, i) => {
     const d = getDateString(6 - i);
-    const dayName = new Date(d).toLocaleDateString('en-US', { weekday: 'short' });
+    const dayName = new Date(`${d}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
     const dayRecs = attendanceRecords.filter((r) => r.date === d);
     const present = dayRecs.filter((r) => r.status === 'Present' || r.status === 'Late').length;
     return { date: d, day: dayName, present };
@@ -42,114 +57,157 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const maxPresent = Math.max(...past7Days.map((d) => d.present), totalActive || 1);
   const shiftStartFormatted = formatTime12Hour(companySettings.workStartTime);
+  const shiftEndFormatted = formatTime12Hour(companySettings.workEndTime);
+
+  const breakdownDenominator = Math.max(totalActive, employees.length, 1);
+  const breakdownItems = [
+    {
+      label: 'Present',
+      description: 'On time & checked in',
+      count: presentCount,
+      barColor: 'bg-emerald-500',
+      textColor: 'text-emerald-700',
+      dotColor: 'bg-emerald-500',
+    },
+    {
+      label: 'Late Arrival',
+      description: `After ${shiftStartFormatted}`,
+      count: lateCount,
+      barColor: 'bg-amber-500',
+      textColor: 'text-amber-700',
+      dotColor: 'bg-amber-500',
+    },
+    {
+      label: 'Absent',
+      description: 'Unexcused or missing',
+      count: absentCount,
+      barColor: 'bg-rose-500',
+      textColor: 'text-rose-700',
+      dotColor: 'bg-rose-500',
+    },
+    {
+      label: 'On Leave',
+      description: 'Approved time off',
+      count: leaveCount,
+      barColor: 'bg-indigo-500',
+      textColor: 'text-indigo-700',
+      dotColor: 'bg-indigo-500',
+    },
+  ];
 
   return (
-    <div className="p-8 pb-8 space-y-8 max-w-7xl mx-auto">
-      {/* Welcome Banner */}
-      <div className="bg-gradient-to-r from-[#5B32E5] to-[#7C53F5] rounded-3xl p-8 text-white shadow-xl shadow-indigo-500/10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6 relative overflow-hidden">
-        <div className="absolute right-0 top-0 translate-x-12 -translate-y-12 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none" />
-        <div className="space-y-2 relative z-10">
-          <div className="inline-flex items-center space-x-2 bg-white/20 backdrop-blur-md px-3 py-1 rounded-full text-xs font-semibold">
-            <Award className="w-3.5 h-3.5 text-yellow-300" />
-            <span>{companySettings.companyName} • Shift {formatTime12Hour(companySettings.workStartTime)} – {formatTime12Hour(companySettings.workEndTime)}</span>
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5 sm:space-y-6">
+      {/* Compact Enterprise Page Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200/80">
+        <div className="space-y-1.5 min-w-0">
+          <h2 className="text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight">
+            Dashboard Overview
+          </h2>
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 bg-white border border-slate-200/90 px-2.5 py-1 rounded-md tabular-nums">
+            <span>{formattedHeaderDate}</span>
+            <span className="text-slate-300" aria-hidden="true">•</span>
+            <span>
+              Shift {shiftStartFormatted} – {shiftEndFormatted}
+            </span>
           </div>
-          <h2 className="text-2xl md:text-3xl font-bold tracking-tight">Welcome back, Administrator</h2>
-          <p className="text-purple-100 text-sm max-w-xl">
-            {employees.length === 0
-              ? 'Your workspace is ready. Add your first real employee to start tracking daily attendance and payroll.'
-              : 'Here is your daily overview of employee attendance, department metrics, and workforce activity for today.'}
-          </p>
         </div>
-        <div className="flex items-center space-x-3 relative z-10 shrink-0">
+
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('attendance')}
-            className="bg-white text-[#5B32E5] hover:bg-purple-50 px-5 py-3 rounded-xl font-bold text-sm shadow-md transition-all cursor-pointer whitespace-nowrap"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            Manage Attendance
+            <CalendarCheck className="w-4 h-4 text-slate-500 shrink-0" />
+            <span>Manage Attendance</span>
           </button>
           <button
             type="button"
             onClick={onOpenAddEmployee}
-            className="bg-purple-700/60 hover:bg-purple-700 text-white border border-white/20 px-5 py-3 rounded-xl font-bold text-sm backdrop-blur-md transition-all cursor-pointer whitespace-nowrap"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            + Add Employee
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Add Employee</span>
           </button>
         </div>
       </div>
 
-      {/* KPI Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {/* Card 1 */}
-        <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Employees</p>
-            <h3 className="text-3xl font-extrabold text-slate-900">{employees.length}</h3>
-            <p className="text-xs text-emerald-600 font-semibold flex items-center">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block mr-1.5" />
-              {activeEmployees.length} Active Staff
-            </p>
+      {/* 4 Compact Tabular KPI Stat Cards (2x2 on mobile, 4 cols on desktop) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 truncate">Total Employees</span>
+            <Users className="w-4 h-4 text-slate-400 shrink-0" />
           </div>
-          <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-[#5B32E5] flex items-center justify-center">
-            <Users className="w-7 h-7" />
+          <div className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight tabular-nums">
+            {employees.length}
           </div>
+          <p className="text-xs font-medium text-emerald-600 tabular-nums truncate">
+            {activeEmployees.length} active staff
+          </p>
         </div>
 
-        {/* Card 2 */}
-        <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Today's Attendance</p>
-            <h3 className="text-3xl font-extrabold text-slate-900">{attendanceRate}%</h3>
-            <p className="text-xs text-indigo-600 font-semibold flex items-center">
-              <TrendingUp className="w-3.5 h-3.5 mr-1" />
-              {presentCount + lateCount} of {totalActive} present
-            </p>
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 truncate">Today&apos;s Attendance</span>
+            <UserCheck className="w-4 h-4 text-slate-400 shrink-0" />
           </div>
-          <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <UserCheck className="w-7 h-7" />
+          <div className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight tabular-nums">
+            {attendanceRate}%
           </div>
+          <p className="text-xs font-medium text-indigo-600 tabular-nums truncate">
+            {presentCount + lateCount} of {totalActive} checked in
+          </p>
         </div>
 
-        {/* Card 3 */}
-        <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Late Arrivals</p>
-            <h3 className="text-3xl font-extrabold text-slate-900">{lateCount}</h3>
-            <p className="text-xs text-amber-600 font-semibold">
-              {lateCount === 0 ? 'No late check-ins' : 'Requires note check'}
-            </p>
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 truncate">Late Arrivals</span>
+            <Clock className="w-4 h-4 text-slate-400 shrink-0" />
           </div>
-          <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
-            <Clock className="w-7 h-7" />
+          <div className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight tabular-nums">
+            {lateCount}
           </div>
+          <p
+            className={`text-xs font-medium tabular-nums truncate ${
+              lateCount > 0 ? 'text-amber-600' : 'text-slate-500'
+            }`}
+          >
+            {lateCount === 0 ? 'All on schedule' : `After ${shiftStartFormatted}`}
+          </p>
         </div>
 
-        {/* Card 4 */}
-        <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Absent / Leave</p>
-            <h3 className="text-3xl font-extrabold text-slate-900">{absentCount + leaveCount}</h3>
-            <p className="text-xs text-rose-500 font-semibold">{absentCount} absent, {leaveCount} on leave</p>
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 truncate">Absent / Leave</span>
+            <UserX className="w-4 h-4 text-slate-400 shrink-0" />
           </div>
-          <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center">
-            <UserX className="w-7 h-7" />
+          <div className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight tabular-nums">
+            {absentCount + leaveCount}
           </div>
+          <p className="text-xs font-medium text-slate-500 tabular-nums truncate">
+            {absentCount} absent · {leaveCount} leave
+          </p>
         </div>
       </div>
 
-      {/* Charts & Quick Activity Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
-        {/* Attendance Trend Bar Chart */}
-        <div className="lg:col-span-2 bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col justify-between space-y-6">
+      {/* 12-Column Analytics & Breakdown Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
+        {/* 7-Day Attendance Trend (8 Columns on Desktop) */}
+        <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200/80 p-5 sm:p-6 flex flex-col justify-between space-y-5">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <h3 className="text-lg font-bold text-slate-900">7-Day Attendance Trend</h3>
-              <p className="text-xs text-slate-500 font-medium">Daily present employee count over the past week</p>
+              <h3 className="text-sm sm:text-base font-semibold text-slate-900">
+                7-Day Attendance Trend
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Daily checked-in headcount across the last 7 days
+              </p>
             </div>
             <button
               type="button"
               onClick={() => setActiveTab('analytics')}
-              className="text-xs font-bold text-[#5B32E5] hover:underline flex items-center space-x-1 cursor-pointer whitespace-nowrap shrink-0"
+              className="text-xs font-medium text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Detailed Analytics</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -157,123 +215,123 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           {employees.length === 0 ? (
-            <div className="h-64 flex flex-col items-center justify-center text-center border border-dashed border-slate-200 rounded-2xl p-6 space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-purple-50 text-[#5B32E5] flex items-center justify-center">
-                <Users className="w-6 h-6" />
+            <div className="h-56 flex flex-col items-center justify-center text-center border border-dashed border-slate-200 rounded-lg p-6 space-y-3 bg-slate-50/40">
+              <Users className="w-6 h-6 text-slate-400" />
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-slate-800">No attendance history yet</p>
+                <p className="text-xs text-slate-500 max-w-xs">
+                  Add your first employee to start tracking daily check-ins and 7-day trends.
+                </p>
               </div>
-              <p className="text-sm font-bold text-slate-800">No attendance data yet</p>
-              <p className="text-xs text-slate-400 max-w-xs">
-                No employees added yet. Click '+ Add Employee' to start building your team and logging attendance.
-              </p>
               <button
+                type="button"
                 onClick={onOpenAddEmployee}
-                className="bg-[#5B32E5] hover:bg-[#4C24C9] text-white px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer"
               >
                 + Add Employee
               </button>
             </div>
           ) : (
-            <div className="h-64 flex items-end justify-between gap-4 pt-8 pb-4 px-2 border-b border-slate-100">
+            <div className="relative h-56 flex items-end justify-between gap-2 sm:gap-4 pt-8 pb-2 border-b border-slate-100">
+              {/* Subtle horizontal reference lines */}
+              <div className="pointer-events-none absolute inset-x-0 top-8 bottom-8 flex flex-col justify-between">
+                <div className="border-t border-dashed border-slate-100 w-full" />
+                <div className="border-t border-dashed border-slate-100 w-full" />
+                <div className="border-t border-dashed border-slate-100 w-full" />
+              </div>
+
               {past7Days.map((item, idx) => {
-                const heightPercent = item.present > 0 ? Math.round((item.present / maxPresent) * 100) : 0;
+                const heightPercent =
+                  item.present > 0 ? Math.round((item.present / maxPresent) * 100) : 0;
+                const isToday = idx === past7Days.length - 1;
                 return (
-                  <div key={idx} className="flex-1 flex flex-col items-center h-full justify-end group relative">
-                    {/* Tooltip */}
-                    <div className="absolute -top-10 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900 text-white text-[11px] font-semibold py-1 px-2.5 rounded-lg whitespace-nowrap shadow-md pointer-events-none z-10">
-                      {item.present} staff present
-                    </div>
+                  <div
+                    key={item.date}
+                    className="relative z-10 flex-1 flex flex-col items-center h-full justify-end group"
+                  >
+                    <span className="text-[11px] font-mono tabular-nums text-slate-500 mb-1.5 opacity-90">
+                      {item.present}
+                    </span>
                     <div
-                      style={{ height: `${Math.max(heightPercent, item.present > 0 ? 12 : 4)}%` }}
-                      className={`w-full max-w-[48px] rounded-2xl transition-all duration-300 ${
+                      style={{ height: `${Math.max(heightPercent, item.present > 0 ? 10 : 3)}%` }}
+                      title={`${item.date}: ${item.present} staff present`}
+                      className={`w-full max-w-[36px] rounded-t-md transition-colors duration-150 ${
                         item.present === 0
                           ? 'bg-slate-100'
-                          : idx === past7Days.length - 1
-                            ? 'bg-[#5B32E5] shadow-lg shadow-indigo-500/30'
-                            : 'bg-indigo-100 group-hover:bg-[#5B32E5]/70'
+                          : isToday
+                            ? 'bg-indigo-600'
+                            : 'bg-slate-200 group-hover:bg-indigo-400'
                       }`}
                     />
-                    <span className="text-xs font-semibold text-slate-500 mt-3">{item.day}</span>
+                    <span
+                      className={`text-[11px] mt-2.5 tabular-nums ${
+                        isToday ? 'font-semibold text-indigo-600' : 'font-medium text-slate-500'
+                      }`}
+                    >
+                      {item.day}
+                    </span>
                   </div>
                 );
               })}
             </div>
           )}
 
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium pt-2">
-            <span className="flex items-center space-x-2">
-              <span className="w-3 h-3 rounded-lg bg-[#5B32E5] inline-block" />
-              <span>Today's Live Data</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1 tabular-nums">
+            <span className="inline-flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-xs bg-indigo-600 inline-block" />
+              <span>Today&apos;s live bar</span>
             </span>
-            <span>Total Workforce Pool: {totalActive} Active</span>
+            <span>Active pool: {totalActive} staff</span>
           </div>
         </div>
 
-        {/* Quick Today's Status breakdown */}
-        <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col justify-between space-y-6">
+        {/* Today's Breakdown Panel (4 Columns on Desktop) */}
+        <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200/80 p-5 sm:p-6 flex flex-col justify-between space-y-5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-lg font-bold text-slate-900 whitespace-nowrap">Today's Breakdown</h3>
-            <span className="text-xs font-semibold bg-purple-50 text-[#5B32E5] px-3 py-1 rounded-full whitespace-nowrap shrink-0">
+            <h3 className="text-sm sm:text-base font-semibold text-slate-900 whitespace-nowrap">
+              Today&apos;s Breakdown
+            </h3>
+            <span className="font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
               {today}
             </span>
           </div>
 
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-3.5 bg-emerald-50/60 rounded-2xl border border-emerald-100">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center font-bold">
-                  P
+          <div className="divide-y divide-slate-100">
+            {breakdownItems.map((row) => {
+              const pct = Math.min(100, Math.round((row.count / breakdownDenominator) * 100));
+              return (
+                <div key={row.label} className="py-3 first:pt-1 last:pb-1 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${row.dotColor}`} />
+                      <span className="text-xs sm:text-sm font-medium text-slate-800 truncate">
+                        {row.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                      <span className={`text-sm font-semibold font-mono ${row.textColor}`}>
+                        {row.count}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pl-4">
+                    <span className="text-[11px] text-slate-500 truncate">{row.description}</span>
+                    <div className="w-16 h-1.5 rounded-full bg-slate-100 overflow-hidden shrink-0">
+                      <div
+                        className={`h-full rounded-full ${row.barColor}`}
+                        style={{ width: `${row.count > 0 ? Math.max(pct, 8) : 0}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm font-bold text-slate-900">Present</p>
-                  <p className="text-xs text-emerald-600 font-medium">On time & active</p>
-                </div>
-              </div>
-              <span className="text-lg font-extrabold text-emerald-700">{presentCount}</span>
-            </div>
-
-            <div className="flex items-center justify-between p-3.5 bg-amber-50/60 rounded-2xl border border-amber-100">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center font-bold">
-                  L
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-slate-900">Late Arrival</p>
-                  <p className="text-xs text-amber-600 font-medium">Checked in after {shiftStartFormatted}</p>
-                </div>
-              </div>
-              <span className="text-lg font-extrabold text-amber-700">{lateCount}</span>
-            </div>
-
-            <div className="flex items-center justify-between p-3.5 bg-rose-50/60 rounded-2xl border border-rose-100">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center font-bold">
-                  A
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-slate-900">Absent</p>
-                  <p className="text-xs text-rose-600 font-medium">Unexcused or missing</p>
-                </div>
-              </div>
-              <span className="text-lg font-extrabold text-rose-700">{absentCount}</span>
-            </div>
-
-            <div className="flex items-center justify-between p-3.5 bg-indigo-50/60 rounded-2xl border border-indigo-100">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-100 text-[#5B32E5] flex items-center justify-center font-bold">
-                  OL
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-slate-900">On Leave</p>
-                  <p className="text-xs text-indigo-600 font-medium">Approved time off</p>
-                </div>
-              </div>
-              <span className="text-lg font-extrabold text-[#5B32E5]">{leaveCount}</span>
-            </div>
+              );
+            })}
           </div>
 
           <button
+            type="button"
             onClick={() => setActiveTab('attendance')}
-            className="w-full bg-[#5B32E5] hover:bg-[#4C24C9] text-white py-3.5 rounded-xl font-bold text-sm shadow-md transition-all cursor-pointer text-center"
+            className="w-full bg-slate-900 hover:bg-slate-800 text-white py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer text-center"
           >
             Mark Daily Attendance
           </button>

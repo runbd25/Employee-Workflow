@@ -1,100 +1,38 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Eye,
   EyeOff,
   ArrowRight,
   AlertCircle,
-  AlertTriangle,
   ShieldCheck,
-  RotateCcw,
 } from 'lucide-react';
 import { AdminAccount } from '../types';
-import {
-  validateSetupInput,
-  setupAdminAccount,
-  authenticateAdmin,
-} from '../services/auth';
+import { authenticateAdmin } from '../services/auth';
 
 interface AuthScreenProps {
-  mode: 'setup' | 'login';
-  storedEmailHint?: string;
   companyName?: string;
   onAuthenticated: (account: AdminAccount) => void;
-  onResetApp: () => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
-  mode,
-  storedEmailHint,
   companyName = 'RunBD',
   onAuthenticated,
-  onResetApp,
 }) => {
-  // Setup state
-  const [name, setName] = useState<string>('');
-  const [email, setEmail] = useState<string>(mode === 'login' && storedEmailHint ? storedEmailHint : '');
+  const [username, setUsername] = useState<string>('');
   const [password, setPassword] = useState<string>('');
-  const [confirmPassword, setConfirmPassword] = useState<string>('');
-  const [rememberMe, setRememberMe] = useState<boolean>(false);
-
-  // Visibility toggles
   const [showPassword, setShowPassword] = useState<boolean>(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
-
-  // Feedback & modal states
   const [error, setError] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [showResetWarning, setShowResetWarning] = useState<boolean>(false);
 
-  useEffect(() => {
-    setError('');
-    setPassword('');
-    setConfirmPassword('');
-    if (mode === 'setup') {
-      setName('');
-      setEmail('');
-      setRememberMe(false);
-    } else if (storedEmailHint) {
-      setEmail(storedEmailHint);
-    }
-  }, [mode, storedEmailHint]);
-
-  const handleSetupSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-
-    const validation = validateSetupInput({
-      name,
-      email,
-      password,
-      confirmPassword,
-    });
-
-    if (!validation.valid) {
-      setError(validation.error || 'Please check your input.');
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const account = await setupAdminAccount({ name, email, password });
-      onAuthenticated(account);
-    } catch {
-      setError('Unable to create admin account in browser storage.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleLoginSubmit = async (e: React.FormEvent) => {
+  const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setIsSubmitting(true);
 
     try {
-      const result = await authenticateAdmin(email, password, rememberMe);
+      const result = authenticateAdmin(username, password);
       if (!result.success || !result.account) {
-        setError(result.error || 'Incorrect email/username or password.');
+        setError(result.error || 'Invalid username or password.');
         return;
       }
       onAuthenticated(result.account);
@@ -183,265 +121,83 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         {/* Right Form Panel */}
         <div className="p-8 sm:p-12 md:pl-14 flex flex-col justify-center bg-white relative">
-          {mode === 'setup' ? (
-            <div className="max-w-sm w-full mx-auto space-y-6">
-              <div className="space-y-1.5">
-                <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-purple-50 text-[#5B32E5]">
-                  First-Time Setup
-                </span>
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#5B32E5] tracking-tight pt-1">
-                  Setup Admin Account
-                </h2>
-                <p className="text-xs text-slate-500 font-medium">
-                  Create your administrator login to secure your workforce dashboard.
-                </p>
-              </div>
-
-              {error && (
-                <div
-                  role="alert"
-                  className="flex items-start space-x-2.5 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleSetupSubmit} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="setup-name" className="block text-xs font-bold text-slate-700">
-                    Admin Name
-                  </label>
-                  <input
-                    id="setup-name"
-                    type="text"
-                    required
-                    placeholder="Enter your full name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="w-full bg-white border border-slate-300 focus:border-[#5B32E5] focus:ring-2 focus:ring-purple-100 text-sm text-slate-900 rounded-full px-5 py-3 outline-none transition-all"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="setup-email" className="block text-xs font-bold text-slate-700">
-                    Email / Username
-                  </label>
-                  <input
-                    id="setup-email"
-                    type="text"
-                    required
-                    placeholder="admin@runbd.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-white border border-slate-300 focus:border-[#5B32E5] focus:ring-2 focus:ring-purple-100 text-sm text-slate-900 rounded-full px-5 py-3 outline-none transition-all"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="setup-password" className="block text-xs font-bold text-slate-700">
-                    Create Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="setup-password"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      placeholder="Minimum 6 characters"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full bg-white border border-slate-300 focus:border-[#5B32E5] focus:ring-2 focus:ring-purple-100 text-sm text-slate-900 rounded-full pl-5 pr-12 py-3 outline-none transition-all"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#5B32E5] transition-colors cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="setup-confirm-password" className="block text-xs font-bold text-slate-700">
-                    Confirm Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="setup-confirm-password"
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      required
-                      placeholder="Re-enter your password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      className="w-full bg-white border border-slate-300 focus:border-[#5B32E5] focus:ring-2 focus:ring-purple-100 text-sm text-slate-900 rounded-full pl-5 pr-12 py-3 outline-none transition-all"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword((prev) => !prev)}
-                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#5B32E5] transition-colors cursor-pointer"
-                    >
-                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full mt-2 bg-[#5B32E5] hover:bg-[#4C24C9] disabled:opacity-60 text-white py-3.5 rounded-full font-bold text-sm shadow-lg shadow-indigo-500/25 transition-all cursor-pointer"
-                >
-                  {isSubmitting ? 'Creating Account...' : 'Create Admin Account'}
-                </button>
-              </form>
+          <div className="max-w-sm w-full mx-auto space-y-6">
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-purple-50 text-[#5B32E5]">
+                Administrator Access
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#5B32E5] tracking-tight pt-1">
+                Admin Login
+              </h2>
+              <p className="text-xs text-slate-500 font-medium">
+                Enter your administrator credentials to access the workforce dashboard.
+              </p>
             </div>
-          ) : (
-            <div className="max-w-sm w-full mx-auto space-y-6">
+
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start space-x-2.5 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleLoginSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#5B32E5] tracking-tight">
-                  Welcome Back!
-                </h2>
-                <p className="text-xs text-slate-500 font-medium">
-                  Sign in to your {companyName} administrator account.
-                </p>
+                <label htmlFor="login-username" className="block text-xs font-bold text-slate-700">
+                  Username / Email
+                </label>
+                <input
+                  id="login-username"
+                  type="text"
+                  required
+                  autoComplete="username"
+                  placeholder="admin@runbd"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full bg-white border border-slate-300 focus:border-[#5B32E5] focus:ring-2 focus:ring-purple-100 text-sm text-slate-900 rounded-full px-5 py-3 outline-none transition-all"
+                />
               </div>
 
-              {error && (
-                <div
-                  role="alert"
-                  className="flex items-start space-x-2.5 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleLoginSubmit} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="login-email" className="block text-xs font-bold text-slate-700">
-                    Email / Username
-                  </label>
+              <div className="space-y-1.5">
+                <label htmlFor="login-password" className="block text-xs font-bold text-slate-700">
+                  Password
+                </label>
+                <div className="relative">
                   <input
-                    id="login-email"
-                    type="text"
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
                     required
-                    placeholder="Enter your email or username"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-white border border-slate-300 focus:border-[#5B32E5] focus:ring-2 focus:ring-purple-100 text-sm text-slate-900 rounded-full px-5 py-3 outline-none transition-all"
+                    autoComplete="current-password"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full bg-white border border-slate-300 focus:border-[#5B32E5] focus:ring-2 focus:ring-purple-100 text-sm text-slate-900 rounded-full pl-5 pr-12 py-3 outline-none transition-all"
                   />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="login-password" className="block text-xs font-bold text-slate-700">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="login-password"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      placeholder="Enter your password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full bg-white border border-slate-300 focus:border-[#5B32E5] focus:ring-2 focus:ring-purple-100 text-sm text-slate-900 rounded-full pl-5 pr-12 py-3 outline-none transition-all"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#5B32E5] transition-colors cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-1">
-                  <label htmlFor="remember-me" className="inline-flex items-center space-x-2.5 cursor-pointer select-none">
-                    <input
-                      id="remember-me"
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-4 h-4 rounded-full accent-[#5B32E5] border-slate-300 cursor-pointer"
-                    />
-                    <span className="text-xs font-medium text-slate-500">Remember me</span>
-                  </label>
-
                   <button
                     type="button"
-                    onClick={() => setShowResetWarning(true)}
-                    className="text-xs font-semibold text-[#5B32E5] hover:underline cursor-pointer"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#5B32E5] transition-colors cursor-pointer"
                   >
-                    Forgot Password? Reset App
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full mt-2 bg-[#5B32E5] hover:bg-[#4C24C9] disabled:opacity-60 text-white py-3.5 rounded-full font-bold text-sm shadow-lg shadow-indigo-500/25 transition-all cursor-pointer"
-                >
-                  {isSubmitting ? 'Signing In...' : 'Login'}
-                </button>
-              </form>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Reset App Confirmation Modal */}
-      {showResetWarning && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reset-warning-title"
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-md w-full p-6 space-y-5 animate-scale-up">
-            <div className="flex items-start space-x-3">
-              <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
               </div>
-              <div>
-                <h3 id="reset-warning-title" className="text-base font-bold text-slate-900">
-                  Reset App & Admin Account?
-                </h3>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                  This will remove your current admin credentials and restore the workspace to its default sample data so you can set up a new admin account. This action cannot be undone.
-                </p>
-              </div>
-            </div>
 
-            <div className="flex items-center justify-end space-x-3 pt-2">
               <button
-                type="button"
-                onClick={() => setShowResetWarning(false)}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold transition-colors cursor-pointer"
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full mt-2 bg-[#5B32E5] hover:bg-[#4C24C9] disabled:opacity-60 text-white py-3.5 rounded-full font-bold text-sm shadow-lg shadow-indigo-500/25 transition-all cursor-pointer"
               >
-                Cancel
+                {isSubmitting ? 'Signing In...' : 'Login to Dashboard'}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowResetWarning(false);
-                  setPassword('');
-                  setConfirmPassword('');
-                  setError('');
-                  onResetApp();
-                }}
-                className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-md transition-colors flex items-center space-x-1.5 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Confirm Reset App</span>
-              </button>
-            </div>
+            </form>
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 };

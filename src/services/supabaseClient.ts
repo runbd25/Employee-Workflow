@@ -199,7 +199,8 @@ export async function insertEmployeeToSupabase(employee: Employee): Promise<Empl
   if (error) {
     throw new Error(error.message || 'Failed to insert employee in Supabase.');
   }
-  return mapRowToEmployee(data as SupabaseEmployeeRow);
+  const insertedRow = Array.isArray(data) ? data[0] : data;
+  return insertedRow ? mapRowToEmployee(insertedRow as SupabaseEmployeeRow) : employee;
 }
 
 export async function updateEmployeeInSupabase(employee: Employee): Promise<Employee> {
@@ -218,7 +219,8 @@ export async function updateEmployeeInSupabase(employee: Employee): Promise<Empl
   if (error) {
     throw new Error(error.message || 'Failed to update employee in Supabase.');
   }
-  return mapRowToEmployee(data as SupabaseEmployeeRow);
+  const updatedRow = Array.isArray(data) ? data[0] : data;
+  return updatedRow ? mapRowToEmployee(updatedRow as SupabaseEmployeeRow) : employee;
 }
 
 export async function deleteEmployeeFromSupabase(employeeId: string): Promise<void> {

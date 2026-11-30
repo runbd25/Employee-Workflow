@@ -15,10 +15,9 @@ import {
   getCompanySettings,
   saveCompanySettings,
   resetSampleDatabase,
-  resetAllData,
 } from './services/storage';
 import {
-  getAdminAccount,
+  FIXED_ADMIN_ACCOUNT,
   isSessionRemembered,
   clearAdminSession,
 } from './services/auth';
@@ -60,15 +59,10 @@ import { Loader2 } from 'lucide-react';
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
 
   // Auth states (initialized synchronously so there is no dashboard flash)
-  const [adminAccount, setAdminAccount] = useState<AdminAccount | null>(() => {
-    try {
-      return getAdminAccount();
-    } catch {
-      return null;
-    }
-  });
+  const adminAccount: AdminAccount = FIXED_ADMIN_ACCOUNT;
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
       return isSessionRemembered();
@@ -171,16 +165,9 @@ export default function App() {
 
   // Auth Handlers
   const handleAuthenticated = (account: AdminAccount) => {
-    const isFirstSetup = !adminAccount;
-    setAdminAccount(account);
     setIsAuthenticated(true);
     setActiveTab('dashboard');
-    showToast(
-      isFirstSetup
-        ? `Welcome, ${account.name}! Admin account created.`
-        : `Welcome back, ${account.name}!`,
-      'success'
-    );
+    showToast(`Welcome back, ${account.name}!`, 'success');
   };
 
   const handleLogout = () => {
@@ -188,22 +175,6 @@ export default function App() {
     setIsAuthenticated(false);
     setActiveTab('dashboard');
     showToast('You have been logged out.', 'success');
-  };
-
-  const handleFullAppReset = () => {
-    resetAllData();
-    clearIntegrationConfig();
-    const freshIntegrations = getIntegrationConfig();
-    setIntegrationConfig(freshIntegrations);
-    setIsGoogleSheetsSynced(false);
-    setEmployees(getEmployees());
-    setAttendanceRecords(getAttendanceRecords());
-    setDepartments(getDepartments());
-    setCompanySettings(getCompanySettings());
-    setAdminAccount(null);
-    setIsAuthenticated(false);
-    setActiveTab('dashboard');
-    showToast('Application reset complete. Set up a new admin account.', 'success');
   };
 
   // Data Handlers
@@ -425,16 +396,13 @@ export default function App() {
     showToast('Exported employee directory to CSV successfully!', 'success');
   };
 
-  // Show Setup or Login screen when not authenticated
-  if (!adminAccount || !isAuthenticated) {
+  // Show fixed Admin Login screen when not authenticated
+  if (!isAuthenticated) {
     return (
       <>
         <AuthScreen
-          mode={adminAccount ? 'login' : 'setup'}
-          storedEmailHint={adminAccount?.email}
           companyName={companySettings.companyName}
           onAuthenticated={handleAuthenticated}
-          onResetApp={handleFullAppReset}
         />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
@@ -449,15 +417,19 @@ export default function App() {
   const unreadNotificationsCount = buildTodayNotifications(employees, attendanceRecords, companySettings).length;
 
   return (
-    <div className="min-h-screen bg-[#F8F9FB] flex font-sans text-slate-800 antialiased selection:bg-purple-100 selection:text-[#5B32E5] print:block print:bg-white print:min-h-0">
-      {/* Left Sidebar Navigation */}
+    <div className="min-h-screen bg-[#F8FAFC] flex font-sans text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-700 print:block print:bg-white print:min-h-0">
+      {/* Left Sidebar Navigation & Mobile Drawer */}
       <Sidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         employeeCount={employees.length}
         todayPresentCount={todayPresentCount}
         companyName={companySettings.companyName}
+        adminName={adminAccount.name}
+        adminEmail={adminAccount.email}
         onLogout={handleLogout}
+        isMobileOpen={isMobileMenuOpen}
+        onCloseMobile={() => setIsMobileMenuOpen(false)}
       />
 
       {/* Main Content Area */}
@@ -465,16 +437,11 @@ export default function App() {
         <Header
           title={
             activeTab === 'dashboard' ? 'Dashboard Overview' :
-            activeTab === 'attendance' ? 'Daily Attendance Hub' :
-            activeTab === 'employees' ? 'Employee Management' :
-            activeTab === 'analytics' ? 'Analytics & Reports' : 'System Settings'
+            activeTab === 'attendance' ? 'Daily Attendance' :
+            activeTab === 'employees' ? 'Employee Directory' :
+            activeTab === 'analytics' ? 'Analytics & Reports' : 'Settings'
           }
-          subtitle={
-            activeTab === 'dashboard' ? "Let's see an overview of today's workforce performance" :
-            activeTab === 'attendance' ? 'Track real-time check-ins, check-outs, and daily status' :
-            activeTab === 'employees' ? 'Manage personnel profiles, roles, and contact credentials' :
-            activeTab === 'analytics' ? 'Department headcount, payroll allocations, and trends' : 'Company configurations, cloud integrations, and security'
-          }
+          companyName={companySettings.companyName}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           onExportCsv={handleExportCsv}
@@ -482,18 +449,73 @@ export default function App() {
           unreadNotificationsCount={unreadNotificationsCount}
           adminName={adminAccount.name}
           adminEmail={adminAccount.email}
+          onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
         />
 
         {isLoadingData && (
-          <div className="px-8 pt-4 max-w-7xl mx-auto w-full print:hidden">
-            <div className="inline-flex items-center space-x-2 bg-white border border-purple-100 text-[#5B32E5] px-4 py-2 rounded-xl text-xs font-bold shadow-2xs">
+          <div className="px-4 sm:px-6 lg:px-8 pt-4 max-w-7xl mx-auto w-full print:hidden">
+            <div className="inline-flex items-center gap-2 bg-white border border-slate-200 text-indigo-600 px-3.5 py-2 rounded-lg text-xs font-medium">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Loading live workforce data from Supabase...</span>
+              <span>Loading workforce data...</span>
             </div>
           </div>
         )}
 
         <main className="flex-1 overflow-y-auto pb-8 print:overflow-visible print:pb-0">
+          {searchQuery.trim() && (activeTab === 'dashboard' || activeTab === 'analytics' || activeTab === 'settings') && (
+            <div className="px-4 sm:px-6 lg:px-8 pt-4 max-w-7xl mx-auto">
+              <div className="bg-white rounded-xl border border-slate-200/80 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-slate-700 tabular-nums">
+                    Search results for &ldquo;{searchQuery.trim()}&rdquo;
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('employees')}
+                    className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer"
+                  >
+                    Open Employee Directory &rarr;
+                  </button>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {employees
+                    .filter((emp) => {
+                      const q = searchQuery.trim().toLowerCase();
+                      return (
+                        emp.name.toLowerCase().includes(q) ||
+                        emp.role.toLowerCase().includes(q) ||
+                        emp.department.toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 5)
+                    .map((emp) => (
+                      <button
+                        key={emp.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedEmployeeDetail(emp);
+                          setIsDetailModalOpen(true);
+                        }}
+                        className="w-full py-2 flex items-center justify-between gap-3 text-left hover:bg-slate-50 px-2 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-medium text-slate-900 truncate">
+                            {emp.name}
+                          </p>
+                          <p className="text-xs text-slate-500 truncate">
+                            {emp.role} · {emp.department}
+                          </p>
+                        </div>
+                        <span className="text-xs font-medium text-indigo-600 shrink-0">
+                          View Profile
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'dashboard' && (
             <Dashboard
               employees={employees}
@@ -513,6 +535,7 @@ export default function App() {
               departments={departments}
               attendanceRecords={attendanceRecords}
               companySettings={companySettings}
+              globalSearchQuery={searchQuery}
               onSaveAttendance={handleSaveAttendance}
               onCheckOutRecord={handleCheckOutRecord}
               onSyncToGoogleSheets={handleManualGoogleSheetsSync}
@@ -530,6 +553,7 @@ export default function App() {
             <EmployeeList
               employees={employees}
               departments={departments}
+              globalSearchQuery={searchQuery}
               onOpenAddModal={() => {
                 setEmployeeToEdit(null);
                 setIsAddModalOpen(true);
@@ -569,7 +593,8 @@ export default function App() {
                 saveDepartments(d);
               }}
               onResetData={handleClearWorkspaceData}
-              onAdminUpdated={(updated) => setAdminAccount(updated)}
+              adminAccount={adminAccount}
+              onLogout={handleLogout}
               integrationConfig={integrationConfig}
               onIntegrationsUpdated={(updatedConfig) => {
                 setIntegrationConfig(updatedConfig);

@@ -2,17 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   StorageLike,
-  validateSetupInput,
-  validatePasswordChangeInput,
-  setupAdminAccount,
-  hasAdminAccount,
-  getAdminAccount,
+  FIXED_ADMIN_USERNAME,
+  FIXED_ADMIN_PASSWORD,
   authenticateAdmin,
-  changeAdminPassword,
   isSessionRemembered,
   clearAdminSession,
+  getAdminAccount,
   getInitials,
-  ADMIN_ACCOUNT_KEY,
 } from './auth';
 
 class MemoryStorage implements StorageLike {
@@ -28,74 +24,40 @@ class MemoryStorage implements StorageLike {
   }
 }
 
-test('validateSetupInput rejects empty fields, short passwords, and mismatches', () => {
-  assert.equal(validateSetupInput({ name: '', email: 'a@b.com', password: 'secret', confirmPassword: 'secret' }).valid, false);
-  assert.equal(validateSetupInput({ name: 'Admin', email: '', password: 'secret', confirmPassword: 'secret' }).valid, false);
-  assert.equal(validateSetupInput({ name: 'Admin', email: 'a@b.com', password: '123', confirmPassword: '123' }).valid, false);
-  assert.equal(validateSetupInput({ name: 'Admin', email: 'a@b.com', password: 'password1', confirmPassword: 'password2' }).valid, false);
-  assert.equal(validateSetupInput({ name: 'Admin', email: 'a@b.com', password: 'password1', confirmPassword: 'password1' }).valid, true);
-});
-
-test('setupAdminAccount hashes password without storing plaintext and authenticates', async () => {
+test('fixed single-admin login validates exact credentials and case-sensitive password', () => {
   const storage = new MemoryStorage();
-  assert.equal(hasAdminAccount(storage), false);
+  assert.equal(FIXED_ADMIN_USERNAME, 'admin@runbd');
+  assert.equal(FIXED_ADMIN_PASSWORD, 'Run@#26BD');
+  assert.equal(isSessionRemembered(storage), false);
 
-  const account = await setupAdminAccount(
-    { name: 'Jane Doe', email: 'admin@workforce.com', password: 'mySecurePassword123' },
-    storage
-  );
+  const emptyUser = authenticateAdmin('   ', 'Run@#26BD', storage);
+  assert.equal(emptyUser.success, false);
 
-  assert.equal(hasAdminAccount(storage), true);
-  assert.equal(account.name, 'Jane Doe');
-  assert.equal(account.email, 'admin@workforce.com');
+  const emptyPass = authenticateAdmin('admin@runbd', '', storage);
+  assert.equal(emptyPass.success, false);
 
-  const storedRaw = storage.getItem(ADMIN_ACCOUNT_KEY)!;
-  assert.equal(storedRaw.includes('mySecurePassword123'), false);
+  const wrongUser = authenticateAdmin('other@runbd', 'Run@#26BD', storage);
+  assert.equal(wrongUser.success, false);
+  assert.equal(isSessionRemembered(storage), false);
 
-  const badPass = await authenticateAdmin('admin@workforce.com', 'wrongpass', false, storage);
-  assert.equal(badPass.success, false);
+  // Password must be case-sensitive
+  const wrongCasePass = authenticateAdmin('admin@runbd', 'run@#26bd', storage);
+  assert.equal(wrongCasePass.success, false);
+  assert.equal(isSessionRemembered(storage), false);
 
-  const badEmail = await authenticateAdmin('other@workforce.com', 'mySecurePassword123', false, storage);
-  assert.equal(badEmail.success, false);
-
-  const goodLogin = await authenticateAdmin('ADMIN@workforce.com', 'mySecurePassword123', true, storage);
-  assert.equal(goodLogin.success, true);
+  // Exact match logs in and persists session across refreshes until logout
+  const validLogin = authenticateAdmin('  admin@runbd  ', 'Run@#26BD', storage);
+  assert.equal(validLogin.success, true);
+  assert.equal(validLogin.account?.email, 'admin@runbd');
   assert.equal(isSessionRemembered(storage), true);
+  assert.equal(getAdminAccount().email, 'admin@runbd');
 
   clearAdminSession(storage);
   assert.equal(isSessionRemembered(storage), false);
 });
 
-test('changeAdminPassword verifies current password and updates hash', async () => {
-  const storage = new MemoryStorage();
-  await setupAdminAccount(
-    { name: 'Admin User', email: 'admin@test.com', password: 'oldPassword1' },
-    storage
-  );
-
-  const invalidChange = await changeAdminPassword('wrongCurrent', 'newPassword2', storage);
-  assert.equal(invalidChange.success, false);
-
-  const validChange = await changeAdminPassword('oldPassword1', 'newPassword2', storage);
-  assert.equal(validChange.success, true);
-  assert.ok(getAdminAccount(storage));
-
-  const oldLogin = await authenticateAdmin('admin@test.com', 'oldPassword1', false, storage);
-  assert.equal(oldLogin.success, false);
-
-  const newLogin = await authenticateAdmin('admin@test.com', 'newPassword2', false, storage);
-  assert.equal(newLogin.success, true);
-});
-
-test('validatePasswordChangeInput checks rules', () => {
-  assert.equal(validatePasswordChangeInput({ currentPassword: '', newPassword: 'abcdef', confirmNewPassword: 'abcdef' }).valid, false);
-  assert.equal(validatePasswordChangeInput({ currentPassword: 'old', newPassword: '123', confirmNewPassword: '123' }).valid, false);
-  assert.equal(validatePasswordChangeInput({ currentPassword: 'old', newPassword: 'abcdef', confirmNewPassword: 'abcdeg' }).valid, false);
-  assert.equal(validatePasswordChangeInput({ currentPassword: 'abcdef', newPassword: 'abcdef', confirmNewPassword: 'abcdef' }).valid, false);
-  assert.equal(validatePasswordChangeInput({ currentPassword: 'oldPassword', newPassword: 'newPassword', confirmNewPassword: 'newPassword' }).valid, true);
-});
-
 test('getInitials generates clean avatar initials', () => {
+  assert.equal(getInitials('RunBD Admin'), 'RA');
   assert.equal(getInitials('Sarah Jenkins'), 'SJ');
   assert.equal(getInitials('Admin'), 'AD');
   assert.equal(getInitials(''), 'AD');
