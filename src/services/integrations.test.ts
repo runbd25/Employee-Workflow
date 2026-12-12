@@ -108,13 +108,29 @@ test('getIntegrationConfig defaults to hardcoded constants and respects localSto
     assert.equal(initial.supabaseAnonKey, DEFAULT_SUPABASE_ANON_KEY);
     assert.equal(
       initial.googleSheetsWebhookUrl,
-      'https://script.google.com/macros/s/AKfycbyiCzL1mqJul7_wzJGSuwABk9g1-sMRfufPUZOKxuSIjvFUPGcFw3ETs2FbMTvukhbb/exec'
+      'https://script.google.com/macros/s/AKfycbyltdWBhpPdy7acCPathSFqzc2uCijCTSQRTaDMe67uVSw57FHNHX3P95Q-7Y_-HgmU/exec'
     );
     assert.equal(isSupabaseConfigured(initial), true);
     assert.equal(isGoogleSheetsConfigured(initial), true);
     assert.equal(hasCustomIntegrationOverrides(initial), false);
 
-    // 2. Partial override in localStorage preserves custom value and falls back to code defaults for blank fields
+    // 2. Previously saved retired default URL upgrades seamlessly while preserving sync timestamp
+    store.set(
+      'workforce_integrations_v1',
+      JSON.stringify({
+        supabaseUrl: DEFAULT_SUPABASE_URL,
+        supabaseAnonKey: DEFAULT_SUPABASE_ANON_KEY,
+        googleSheetsWebhookUrl:
+          'https://script.google.com/macros/s/AKfycbyiCzL1mqJul7_wzJGSuwABk9g1-sMRfufPUZOKxuSIjvFUPGcFw3ETs2FbMTvukhbb/exec',
+        lastGoogleSheetsSyncAt: '2026-12-12T08:00:00.000Z',
+      })
+    );
+    const migrated = getIntegrationConfig();
+    assert.equal(migrated.googleSheetsWebhookUrl, DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL);
+    assert.equal(migrated.lastGoogleSheetsSyncAt, '2026-12-12T08:00:00.000Z');
+    assert.equal(hasCustomIntegrationOverrides(migrated), false);
+
+    // 3. Partial override in localStorage preserves custom value and falls back to code defaults for blank fields
     store.set(
       'workforce_integrations_v1',
       JSON.stringify({

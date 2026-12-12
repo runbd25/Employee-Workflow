@@ -3,6 +3,7 @@ import {
   DEFAULT_SUPABASE_URL,
   DEFAULT_SUPABASE_ANON_KEY,
   DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL,
+  LEGACY_DEFAULT_GOOGLE_SHEETS_WEBHOOK_URLS,
   DEFAULT_INTEGRATION_CONFIG,
 } from '../config/integrations';
 
@@ -10,10 +11,19 @@ export {
   DEFAULT_SUPABASE_URL,
   DEFAULT_SUPABASE_ANON_KEY,
   DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL,
+  LEGACY_DEFAULT_GOOGLE_SHEETS_WEBHOOK_URLS,
   DEFAULT_INTEGRATION_CONFIG,
 };
 
 const INTEGRATIONS_STORAGE_KEY = 'workforce_integrations_v1';
+
+function resolveGoogleSheetsWebhookUrl(rawUrl?: string | null): string {
+  const trimmed = (rawUrl ?? '').trim();
+  if (!trimmed || LEGACY_DEFAULT_GOOGLE_SHEETS_WEBHOOK_URLS.includes(trimmed)) {
+    return DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL;
+  }
+  return trimmed;
+}
 
 export function isValidHttpUrl(value: string): boolean {
   const trimmed = value.trim();
@@ -40,8 +50,7 @@ export function getIntegrationConfig(): IntegrationConfig {
     return {
       supabaseUrl: (parsed.supabaseUrl ?? '').trim() || DEFAULT_SUPABASE_URL,
       supabaseAnonKey: (parsed.supabaseAnonKey ?? '').trim() || DEFAULT_SUPABASE_ANON_KEY,
-      googleSheetsWebhookUrl:
-        (parsed.googleSheetsWebhookUrl ?? '').trim() || DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL,
+      googleSheetsWebhookUrl: resolveGoogleSheetsWebhookUrl(parsed.googleSheetsWebhookUrl),
       lastGoogleSheetsSyncAt: parsed.lastGoogleSheetsSyncAt,
     };
   } catch {
@@ -53,8 +62,7 @@ export function saveIntegrationConfig(config: IntegrationConfig): IntegrationCon
   const normalized: IntegrationConfig = {
     supabaseUrl: config.supabaseUrl.trim() || DEFAULT_SUPABASE_URL,
     supabaseAnonKey: config.supabaseAnonKey.trim() || DEFAULT_SUPABASE_ANON_KEY,
-    googleSheetsWebhookUrl:
-      config.googleSheetsWebhookUrl.trim() || DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL,
+    googleSheetsWebhookUrl: resolveGoogleSheetsWebhookUrl(config.googleSheetsWebhookUrl),
     lastGoogleSheetsSyncAt: config.lastGoogleSheetsSyncAt,
   };
   if (typeof localStorage !== 'undefined') {

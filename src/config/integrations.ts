@@ -6,7 +6,11 @@ export const DEFAULT_SUPABASE_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFxZ2V6a2V5cndwdGl6cGhveHdmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NTcxOTYsImV4cCI6MjExMTQzMzE5Nn0.zJEgQEsJ6T4kKl1pYIMCeJySSyzPpPpfBbtRk4jjKcc';
 
 export const DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL =
-  'https://script.google.com/macros/s/AKfycbyiCzL1mqJul7_wzJGSuwABk9g1-sMRfufPUZOKxuSIjvFUPGcFw3ETs2FbMTvukhbb/exec';
+  'https://script.google.com/macros/s/AKfycbyltdWBhpPdy7acCPathSFqzc2uCijCTSQRTaDMe67uVSw57FHNHX3P95Q-7Y_-HgmU/exec';
+
+export const LEGACY_DEFAULT_GOOGLE_SHEETS_WEBHOOK_URLS: readonly string[] = [
+  'https://script.google.com/macros/s/AKfycbyiCzL1mqJul7_wzJGSuwABk9g1-sMRfufPUZOKxuSIjvFUPGcFw3ETs2FbMTvukhbb/exec',
+];
 
 export const DEFAULT_INTEGRATION_CONFIG: IntegrationConfig = {
   supabaseUrl: DEFAULT_SUPABASE_URL,
