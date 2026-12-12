@@ -15,7 +15,14 @@ export const getEmployees = (): Employee[] => {
     return INITIAL_EMPLOYEES;
   }
   try {
-    return JSON.parse(data);
+    const parsed = JSON.parse(data) as Employee[];
+    if (!Array.isArray(parsed)) return INITIAL_EMPLOYEES;
+    return parsed.map((emp) => ({
+      ...emp,
+      fatherName: emp.fatherName || '',
+      motherName: emp.motherName || '',
+      nid: emp.nid || '',
+    }));
   } catch {
     return INITIAL_EMPLOYEES;
   }

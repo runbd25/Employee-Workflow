@@ -3,6 +3,9 @@ export type EmploymentStatus = 'Active' | 'Inactive' | 'On Leave';
 export interface Employee {
   id: string;
   name: string;
+  fatherName?: string;
+  motherName?: string;
+  nid?: string;
   role: string;
   department: string;
   email: string;

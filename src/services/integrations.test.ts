@@ -20,16 +20,32 @@ import {
   formatSupabaseError,
   isMissingTableError,
   isRlsPermissionError,
+  isMissingColumnError,
+  buildLegacyEmployeeRow,
+  FULL_EMPLOYEE_COLUMNS,
+  BASE_EMPLOYEE_COLUMNS,
+  CORE_EMPLOYEE_COLUMNS,
 } from './supabaseClient.ts';
 import {
   buildEmployeeWebhookPayload,
   buildAttendanceWebhookPayload,
+  buildEmployeeSheetInitPayload,
+  GOOGLE_APPS_SCRIPT_SNIPPET,
+  getAttendanceSyncKey,
+  getSyncedAttendanceLedger,
+  isAttendanceSyncedToSheets,
+  markAttendanceSyncedToSheets,
+  filterUnsyncedAttendanceRecords,
+  SHEETS_SYNC_LEDGER_KEY,
 } from './googleSheets.ts';
 import { AttendanceRecord, Employee } from '../types.ts';
 
 const sampleEmployee: Employee = {
   id: 'emp-101',
   name: 'Nadia Rahman',
+  fatherName: 'Md. Abdur Rahman',
+  motherName: 'Mrs. Fatema Begum',
+  nid: '19922612345678901',
   role: 'Senior Software Engineer',
   department: 'Engineering',
   email: 'nadia@company.bd',
@@ -140,6 +156,9 @@ test('Supabase employee row mapping preserves all fields cleanly', () => {
   assert.equal(row.hired_date, '2026-11-28');
   assert.equal(row.photo_url, 'https://example.com/avatar.jpg');
   assert.equal(row.salary, 45000);
+  assert.equal(row.father_name, 'Md. Abdur Rahman');
+  assert.equal(row.mother_name, 'Mrs. Fatema Begum');
+  assert.equal(row.nid, '19922612345678901');
 
   const mappedBack = mapRowToEmployee(row);
   assert.deepEqual(mappedBack, sampleEmployee);
@@ -182,12 +201,58 @@ test('formatSupabaseError never returns empty string even when PostgREST message
   assert.equal(isRlsPermissionError({ message: 'ok', code: '200' }, 200), false);
 });
 
+test('Supabase legacy employee column fallback detects missing columns and strips optional fields safely', () => {
+  assert.equal(
+    isMissingColumnError({ message: 'column employees.father_name does not exist', code: '42703' }, 400),
+    true
+  );
+  assert.equal(
+    isMissingColumnError({ message: "Could not find the 'nid' column of 'employees' in the schema cache", code: 'PGRST204' }, 400),
+    true
+  );
+  assert.equal(
+    isMissingColumnError({ message: 'column photo_url does not exist' }, 400),
+    true
+  );
+  assert.equal(
+    isMissingColumnError({ message: 'permission denied for table employees', code: '42501' }, 401),
+    false
+  );
+  assert.equal(
+    isMissingColumnError({ message: 'relation "employees" does not exist', code: '42P01' }, 400),
+    false
+  );
+
+  const fullRow = mapEmployeeToRow(sampleEmployee);
+  const baseRow = buildLegacyEmployeeRow(fullRow, 'base');
+  assert.equal('father_name' in baseRow, false);
+  assert.equal('mother_name' in baseRow, false);
+  assert.equal('nid' in baseRow, false);
+  assert.equal(baseRow.photo_url, 'https://example.com/avatar.jpg');
+  assert.equal(baseRow.name, 'Nadia Rahman');
+
+  const coreRow = buildLegacyEmployeeRow(fullRow, 'core');
+  assert.equal('father_name' in coreRow, false);
+  assert.equal('mother_name' in coreRow, false);
+  assert.equal('nid' in coreRow, false);
+  assert.equal('photo_url' in coreRow, false);
+  assert.equal(coreRow.salary, 45000);
+
+  assert.ok(FULL_EMPLOYEE_COLUMNS.includes('father_name'));
+  assert.ok(!BASE_EMPLOYEE_COLUMNS.includes('father_name'));
+  assert.ok(BASE_EMPLOYEE_COLUMNS.includes('photo_url'));
+  assert.ok(!CORE_EMPLOYEE_COLUMNS.includes('photo_url'));
+});
+
 test('Google Sheets employee webhook payload matches exact required schema', () => {
   const payload = buildEmployeeWebhookPayload(sampleEmployee);
   assert.deepEqual(payload, {
     type: 'employee',
     id: 'emp-101',
     name: 'Nadia Rahman',
+    father_name: 'Md. Abdur Rahman',
+    mother_name: 'Mrs. Fatema Begum',
+    nid: '19922612345678901',
     role: 'Senior Software Engineer',
     department: 'Engineering',
     phone: '+880 1711-000001',
@@ -210,3 +275,92 @@ test('Google Sheets attendance webhook payload matches exact required schema', (
     note: 'Traffic delay',
   });
 });
+
+test('Google Sheets sync ledger blocks duplicate attendance pushes per employee per date', () => {
+  const store = new Map<string, string>();
+  const prevStorage = (globalThis as unknown as { localStorage?: Storage }).localStorage;
+  (globalThis as unknown as { localStorage: Storage }).localStorage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+
+  try {
+    const rec1: AttendanceRecord = { ...sampleAttendance, employeeId: 'emp-1', date: '2026-12-12' };
+    const rec2: AttendanceRecord = { ...sampleAttendance, employeeId: 'emp-2', date: '2026-12-12' };
+    const rec3NextDay: AttendanceRecord = { ...sampleAttendance, employeeId: 'emp-1', date: '2026-12-13' };
+
+    assert.equal(getAttendanceSyncKey('2026-12-12', 'emp-1'), '2026-12-12::emp-1');
+    assert.equal(isAttendanceSyncedToSheets('2026-12-12', 'emp-1'), false);
+
+    // Deduplicates even within the same batch
+    const initialFilter = filterUnsyncedAttendanceRecords([rec1, rec1, rec2]);
+    assert.equal(initialFilter.unsynced.length, 2);
+    assert.equal(initialFilter.skippedCount, 1);
+
+    // Mark rec1 as synced -> stored under SHEETS_SYNC_LEDGER_KEY
+    markAttendanceSyncedToSheets([rec1], '2026-12-12T10:00:00.000Z');
+    assert.ok(store.has(SHEETS_SYNC_LEDGER_KEY));
+    assert.equal(isAttendanceSyncedToSheets('2026-12-12', 'emp-1'), true);
+    assert.equal(isAttendanceSyncedToSheets('2026-12-12', 'emp-2'), false);
+    assert.equal(isAttendanceSyncedToSheets('2026-12-13', 'emp-1'), false);
+
+    // Re-saving or re-syncing [rec1, rec2, rec3NextDay] must block rec1 and allow only rec2 + rec3NextDay
+    const secondFilter = filterUnsyncedAttendanceRecords([rec1, rec2, rec3NextDay]);
+    assert.deepEqual(
+      secondFilter.unsynced.map((r) => `${r.date}::${r.employeeId}`),
+      ['2026-12-12::emp-2', '2026-12-13::emp-1']
+    );
+    assert.equal(secondFilter.skippedCount, 1);
+
+    // Mark all remaining -> subsequent sync has 0 unsynced and blocks everything
+    markAttendanceSyncedToSheets([rec2]);
+    const thirdFilter = filterUnsyncedAttendanceRecords([rec1, rec2], getSyncedAttendanceLedger());
+    assert.equal(thirdFilter.unsynced.length, 0);
+    assert.equal(thirdFilter.skippedCount, 2);
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as unknown as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as unknown as { localStorage: Storage }).localStorage = prevStorage;
+    }
+  }
+});
+
+test('Google Sheets attendance enrichment & employee_sheet_init payload support per-employee tabs', () => {
+  const enriched = buildAttendanceWebhookPayload(
+    sampleAttendance,
+    sampleEmployee.name,
+    sampleEmployee
+  );
+  assert.equal(enriched.sheet_tab_name, 'Nadia Rahman');
+  assert.equal(enriched.employee_id, 'emp-101');
+  assert.equal(enriched.department, 'Engineering');
+  assert.equal(enriched.overtime_hours, 0.3);
+
+  const initPayload = buildEmployeeSheetInitPayload(sampleEmployee, [sampleAttendance]);
+  assert.equal(initPayload.type, 'employee_sheet_init');
+  assert.equal(initPayload.sheet_tab_name, 'Nadia Rahman');
+  assert.equal(initPayload.records.length, 1);
+  assert.equal(initPayload.records[0].date, '2026-11-28');
+  assert.equal(initPayload.records[0].overtime_hours, 0.3);
+
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes("data.type === 'employee_sheet_init'"));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('ensureEmployeeTab_'));
+});
+

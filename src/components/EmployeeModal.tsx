@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Employee, Department, EmploymentStatus } from '../types';
-import { X, User, Mail, Phone, Calendar, MapPin, Upload, Link2, Trash2, Loader2 } from 'lucide-react';
+import { X, User, Mail, Phone, Calendar, MapPin, Upload, Link2, Trash2, Loader2, IdCard } from 'lucide-react';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { compressImageFileToDataUrl } from '../utils/imageUtils';
 
@@ -26,6 +26,9 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
 
   const [formData, setFormData] = useState<Partial<Employee>>({
     name: '',
+    fatherName: '',
+    motherName: '',
+    nid: '',
     role: '',
     department: departments[0]?.name || 'Engineering',
     email: '',
@@ -40,12 +43,20 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   useEffect(() => {
     setPhotoError('');
     if (employeeToEdit) {
-      setFormData(employeeToEdit);
+      setFormData({
+        ...employeeToEdit,
+        fatherName: employeeToEdit.fatherName || '',
+        motherName: employeeToEdit.motherName || '',
+        nid: employeeToEdit.nid || '',
+      });
       const url = (employeeToEdit.avatarUrl || '').trim();
       setShowUrlInput(Boolean(url && !url.startsWith('data:')));
     } else {
       setFormData({
         name: '',
+        fatherName: '',
+        motherName: '',
+        nid: '',
         role: '',
         department: departments[0]?.name || 'Engineering',
         email: '',
@@ -96,6 +107,9 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
     const employeeObj: Employee = {
       id: employeeToEdit ? employeeToEdit.id : `emp-${Date.now()}`,
       name: formData.name.trim(),
+      fatherName: (formData.fatherName || '').trim(),
+      motherName: (formData.motherName || '').trim(),
+      nid: (formData.nid || '').trim(),
       role: (formData.role || 'Staff').trim(),
       department: formData.department || departments[0]?.name || 'Engineering',
       email: formData.email.trim(),
@@ -116,9 +130,9 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="employee-modal-title"
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-center items-start p-3 sm:p-6 overflow-y-auto"
     >
-      <div className="bg-white rounded-xl shadow-xl border border-slate-200/80 max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-scale-up">
+      <div className="bg-white rounded-xl shadow-xl border border-slate-200/80 max-w-2xl w-full max-h-[90vh] my-auto flex flex-col overflow-hidden animate-scale-up">
         {/* Modal Header */}
         <div className="px-5 sm:px-6 py-4 bg-slate-50/70 border-b border-slate-200/80 flex items-center justify-between shrink-0">
           <div>
@@ -138,9 +152,9 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 p-5 sm:p-6 space-y-5 overflow-y-auto">
           {/* Profile Photo Section */}
-          <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-3">
+          <div className="p-4 sm:p-4 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center space-x-3.5">
                 <EmployeeAvatar
@@ -265,6 +279,55 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                 onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                 className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white text-sm text-slate-900 rounded-lg px-3 py-2 outline-none transition-all"
               />
+            </div>
+
+            {/* Father's Name */}
+            <div className="space-y-1.5">
+              <label htmlFor="emp-father-name" className="text-xs font-medium text-slate-600">Father&apos;s Name</label>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="emp-father-name"
+                  type="text"
+                  placeholder="e.g. Md. Abdur Rahman"
+                  value={formData.fatherName || ''}
+                  onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white text-sm text-slate-900 rounded-lg pl-9 pr-3 py-2 outline-none transition-all"
+                />
+              </div>
+            </div>
+
+            {/* Mother's Name */}
+            <div className="space-y-1.5">
+              <label htmlFor="emp-mother-name" className="text-xs font-medium text-slate-600">Mother&apos;s Name</label>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="emp-mother-name"
+                  type="text"
+                  placeholder="e.g. Mrs. Fatema Begum"
+                  value={formData.motherName || ''}
+                  onChange={(e) => setFormData({ ...formData, motherName: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white text-sm text-slate-900 rounded-lg pl-9 pr-3 py-2 outline-none transition-all"
+                />
+              </div>
+            </div>
+
+            {/* NID Number */}
+            <div className="space-y-1.5">
+              <label htmlFor="emp-nid" className="text-xs font-medium text-slate-600">NID Number</label>
+              <div className="relative">
+                <IdCard className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="emp-nid"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="10 or 17 digit NID number"
+                  value={formData.nid || ''}
+                  onChange={(e) => setFormData({ ...formData, nid: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white text-sm text-slate-900 rounded-lg pl-9 pr-3 py-2 outline-none transition-all tabular-nums"
+                />
+              </div>
             </div>
 
             {/* Department */}

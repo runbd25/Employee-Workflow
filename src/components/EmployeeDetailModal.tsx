@@ -1,6 +1,6 @@
 import React from 'react';
 import { Employee, AttendanceRecord } from '../types';
-import { X, Mail, Phone, Calendar, Briefcase, MapPin } from 'lucide-react';
+import { X, Mail, Phone, Calendar, Briefcase, MapPin, User, IdCard, FileSpreadsheet } from 'lucide-react';
 import { formatBDT } from '../utils/attendanceUtils';
 import { EmployeeAvatar } from './EmployeeAvatar';
 
@@ -9,6 +9,7 @@ interface EmployeeDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   attendanceRecords: AttendanceRecord[];
+  onOpenEmployeeSheet?: (emp: Employee) => void;
 }
 
 export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
@@ -16,6 +17,7 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
   isOpen,
   onClose,
   attendanceRecords,
+  onOpenEmployeeSheet,
 }) => {
   if (!isOpen || !employee) return null;
 
@@ -113,6 +115,32 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
             </div>
 
             <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 flex items-center space-x-3">
+              <User className="w-4 h-4 text-slate-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[11px] text-slate-500 font-medium">Father&apos;s Name</p>
+                <p className="text-xs font-semibold text-slate-900 truncate">{employee.fatherName || '—'}</p>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 flex items-center space-x-3">
+              <User className="w-4 h-4 text-slate-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[11px] text-slate-500 font-medium">Mother&apos;s Name</p>
+                <p className="text-xs font-semibold text-slate-900 truncate">{employee.motherName || '—'}</p>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 flex items-center space-x-3">
+              <IdCard className="w-4 h-4 text-slate-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[11px] text-slate-500 font-medium">NID Number</p>
+                <p className="text-xs font-semibold text-slate-900 font-mono tabular-nums truncate">
+                  {employee.nid || '—'}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 flex items-center space-x-3">
               <MapPin className="w-4 h-4 text-slate-400 shrink-0" />
               <div className="min-w-0">
                 <p className="text-[11px] text-slate-500 font-medium">Address</p>
@@ -145,7 +173,20 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
             </div>
           </div>
 
-          <div className="flex justify-end pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
+            {onOpenEmployeeSheet && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenEmployeeSheet(employee);
+                }}
+                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-4 py-2 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Open Attendance Sheet</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

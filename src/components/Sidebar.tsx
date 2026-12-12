@@ -2,6 +2,7 @@ import React from 'react';
 import {
   LayoutDashboard,
   CalendarCheck,
+  FileSpreadsheet,
   Users,
   BarChart3,
   Settings,
@@ -43,6 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: CalendarCheck,
       badge: `${todayPresentCount}/${employeeCount}`,
     },
+    { id: 'employee-sheets', label: 'Employee Sheets', icon: FileSpreadsheet },
     { id: 'employees', label: 'Employee List', icon: Users, count: employeeCount },
   ];
 

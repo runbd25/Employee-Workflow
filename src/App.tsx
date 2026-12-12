@@ -39,11 +39,16 @@ import {
 import {
   syncEmployeeToGoogleSheets,
   syncAttendanceBatchToGoogleSheets,
+  syncAllEmployeeSheetTabsToGoogleSheets,
+  syncEmployeeSheetTabToGoogleSheets,
+  getSyncedAttendanceLedger,
+  filterUnsyncedAttendanceRecords,
 } from './services/googleSheets';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { Dashboard } from './components/Dashboard';
 import { AttendanceView } from './components/AttendanceView';
+import { EmployeeSheetsView } from './components/EmployeeSheetsView';
 import { EmployeeList } from './components/EmployeeList';
 import { EmployeeModal } from './components/EmployeeModal';
 import { EmployeeDetailModal } from './components/EmployeeDetailModal';
@@ -53,7 +58,7 @@ import { NotificationModal, buildTodayNotifications } from './components/Notific
 import { AuthScreen } from './components/AuthScreen';
 import { ToastContainer, ToastMessage } from './components/Toast';
 import { INITIAL_SETTINGS, getDateString } from './data/initialData';
-import { formatBDT } from './utils/attendanceUtils';
+import { buildEmployeesCsvContent } from './utils/attendanceUtils';
 import { Loader2 } from 'lucide-react';
 
 export default function App() {
@@ -76,8 +81,12 @@ export default function App() {
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
   const [isSavingAttendance, setIsSavingAttendance] = useState<boolean>(false);
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
+  const [isSyncingEmployeeTabs, setIsSyncingEmployeeTabs] = useState<boolean>(false);
   const [isGoogleSheetsSynced, setIsGoogleSheetsSynced] = useState<boolean>(() =>
     Boolean(getIntegrationConfig().lastGoogleSheetsSyncAt)
+  );
+  const [sheetsSyncedLedger, setSheetsSyncedLedger] = useState<Record<string, string>>(() =>
+    getSyncedAttendanceLedger()
   );
 
   // Data states
@@ -85,6 +94,7 @@ export default function App() {
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [companySettings, setCompanySettings] = useState<CompanySettings>(INITIAL_SETTINGS);
+  const [selectedSheetEmployeeId, setSelectedSheetEmployeeId] = useState<string | null>(null);
 
   // Modal states
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
@@ -116,19 +126,34 @@ export default function App() {
     if (isSupabaseConfigured(config)) {
       setIsLoadingData(true);
       try {
-        const [sbEmployees, sbAttendance] = await Promise.all([
+        const [empResult, attResult] = await Promise.allSettled([
           fetchEmployeesFromSupabase(),
           fetchAttendanceFromSupabase(),
         ]);
-        setEmployees(sbEmployees);
-        setAttendanceRecords(sbAttendance);
-      } catch (err) {
-        showToast(
-          err instanceof Error ? `Supabase fetch failed: ${err.message}` : 'Failed to load data from Supabase.',
-          'error'
-        );
-        setEmployees(getEmployees());
-        setAttendanceRecords(getAttendanceRecords());
+
+        if (empResult.status === 'fulfilled') {
+          setEmployees(empResult.value);
+        } else {
+          showToast(
+            empResult.reason instanceof Error
+              ? `Supabase employees fetch failed: ${empResult.reason.message}`
+              : 'Failed to load employees from Supabase.',
+            'error'
+          );
+          setEmployees(getEmployees());
+        }
+
+        if (attResult.status === 'fulfilled') {
+          setAttendanceRecords(attResult.value);
+        } else {
+          showToast(
+            attResult.reason instanceof Error
+              ? `Supabase attendance fetch failed: ${attResult.reason.message}`
+              : 'Failed to load attendance from Supabase.',
+            'error'
+          );
+          setAttendanceRecords(getAttendanceRecords());
+        }
       } finally {
         setIsLoadingData(false);
       }
@@ -280,20 +305,24 @@ export default function App() {
       }
       showToast(`Attendance saved for ${selectedDate}!`, 'success');
 
-      // Automatic background Google Sheets sync on daily attendance save
+      // Sync ONLY unsynced records once per (employee_id, date) — never push duplicates on re-save
       if (isGoogleSheetsConfigured(integrationConfig)) {
-        setIsSyncingSheets(true);
-        void syncAttendanceBatchToGoogleSheets(savedRows, employees, integrationConfig)
-          .then((res) => {
-            if (res.syncedCount > 0) {
-              setIsGoogleSheetsSynced(true);
-              setIntegrationConfig(getIntegrationConfig());
-              showToast(`Synced ${res.syncedCount} attendance record(s) to Google Sheets!`, 'success');
-            } else if (res.error) {
-              showToast(`Google Sheets sync failed: ${res.error}`, 'error');
-            }
-          })
-          .finally(() => setIsSyncingSheets(false));
+        const { unsynced } = filterUnsyncedAttendanceRecords(savedRows);
+        if (unsynced.length > 0) {
+          setIsSyncingSheets(true);
+          void syncAttendanceBatchToGoogleSheets(unsynced, employees, integrationConfig)
+            .then((res) => {
+              if (res.syncedCount > 0) {
+                setIsGoogleSheetsSynced(true);
+                setIntegrationConfig(getIntegrationConfig());
+                setSheetsSyncedLedger(getSyncedAttendanceLedger());
+                showToast(`Synced ${res.syncedCount} new record(s) to Google Sheets!`, 'success');
+              } else if (res.error) {
+                showToast(`Google Sheets sync failed: ${res.error}`, 'error');
+              }
+            })
+            .finally(() => setIsSyncingSheets(false));
+        }
       }
     } catch (err) {
       showToast(
@@ -305,7 +334,7 @@ export default function App() {
     }
   };
 
-  const handleCheckOutRecord = async (record: AttendanceRecord) => {
+  const handleSaveSingleAttendance = async (record: AttendanceRecord, actionMessage?: string) => {
     const usingSupabase = isSupabaseConfigured(integrationConfig);
     const empName = employees.find((e) => e.id === record.employeeId)?.name || 'Employee';
 
@@ -319,19 +348,51 @@ export default function App() {
       if (!usingSupabase) {
         saveAttendanceRecords(merged);
       }
-      showToast(`Checked out ${empName} at ${record.checkOutTime}.`, 'success');
-
-      if (isGoogleSheetsConfigured(integrationConfig)) {
-        void syncAttendanceBatchToGoogleSheets(savedRows, employees, integrationConfig).then((res) => {
-          if (res.syncedCount > 0) {
-            setIsGoogleSheetsSynced(true);
-            setIntegrationConfig(getIntegrationConfig());
-          }
-        });
-      }
+      showToast(actionMessage || `Saved attendance for ${empName}.`, 'success');
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'Failed to save check-out record.',
+        err instanceof Error ? err.message : 'Failed to save attendance record.',
+        'error'
+      );
+      throw err;
+    }
+  };
+
+  const handleCheckOutRecord = async (record: AttendanceRecord) => {
+    const empName = employees.find((e) => e.id === record.employeeId)?.name || 'Employee';
+    await handleSaveSingleAttendance(record, `Punched out ${empName} at ${record.checkOutTime}.`);
+  };
+
+  const handleClearAttendanceRecord = async (employeeId: string, selectedDate: string) => {
+    const usingSupabase = isSupabaseConfigured(integrationConfig);
+    const empName = employees.find((e) => e.id === employeeId)?.name || 'Employee';
+
+    try {
+      if (usingSupabase) {
+        const client = getSupabaseClient(integrationConfig);
+        if (client) {
+          const { error } = await client
+            .from('attendance')
+            .delete()
+            .eq('employee_id', employeeId)
+            .eq('date', selectedDate);
+          if (error) {
+            throw new Error(error.message || 'Failed to clear attendance record.');
+          }
+        }
+      }
+
+      const remaining = attendanceRecords.filter(
+        (r) => !(r.employeeId === employeeId && r.date === selectedDate)
+      );
+      setAttendanceRecords(remaining);
+      if (!usingSupabase) {
+        saveAttendanceRecords(remaining);
+      }
+      showToast(`Reset attendance for ${empName} on ${selectedDate} to Unmarked.`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to clear attendance record.',
         'error'
       );
     }
@@ -346,18 +407,95 @@ export default function App() {
       return;
     }
 
+    const { unsynced, skippedCount } = filterUnsyncedAttendanceRecords(recordsForDate);
+    if (unsynced.length === 0) {
+      showToast(
+        `All ${recordsForDate.length} attendance record(s) for ${selectedDate} are already synced to Google Sheets. Duplicate sync blocked.`,
+        'success'
+      );
+      return;
+    }
+
     setIsSyncingSheets(true);
     try {
-      const res = await syncAttendanceBatchToGoogleSheets(recordsForDate, employees, integrationConfig);
+      const res = await syncAttendanceBatchToGoogleSheets(unsynced, employees, integrationConfig);
       if (res.syncedCount > 0) {
         setIsGoogleSheetsSynced(true);
         setIntegrationConfig(getIntegrationConfig());
-        showToast(`Synced ${res.syncedCount} record(s) for ${selectedDate} to Google Sheets!`, 'success');
+        setSheetsSyncedLedger(getSyncedAttendanceLedger());
+        const skipNote = skippedCount > 0 ? ` (${skippedCount} already synced skipped)` : '';
+        showToast(
+          `Synced ${res.syncedCount} new record(s) for ${selectedDate} to Google Sheets${skipNote}!`,
+          'success'
+        );
       } else {
-        showToast(res.error || 'No records were synced to Google Sheets.', 'error');
+        showToast(res.error || 'No new records were synced to Google Sheets.', 'error');
       }
     } finally {
       setIsSyncingSheets(false);
+    }
+  };
+
+  const handleOpenEmployeeSheet = (emp: Employee) => {
+    setSelectedSheetEmployeeId(emp.id);
+    setActiveTab('employee-sheets');
+  };
+
+  const handleSyncAllEmployeeTabs = async () => {
+    if (!isGoogleSheetsConfigured(integrationConfig)) {
+      showToast('Configure your Google Sheets Apps Script Web App URL in Settings first.', 'error');
+      return;
+    }
+    if (employees.length === 0) return;
+
+    setIsSyncingEmployeeTabs(true);
+    try {
+      const res = await syncAllEmployeeSheetTabsToGoogleSheets(
+        employees,
+        attendanceRecords,
+        companySettings.workStartTime,
+        companySettings.workEndTime,
+        integrationConfig
+      );
+      if (res.syncedTabs > 0) {
+        setIsGoogleSheetsSynced(true);
+        setIntegrationConfig(getIntegrationConfig());
+        showToast(
+          `Created / synced ${res.syncedTabs} individual employee tab(s) in Google Sheets!`,
+          'success'
+        );
+      } else {
+        showToast(res.error || 'Failed to sync employee tabs to Google Sheets.', 'error');
+      }
+    } finally {
+      setIsSyncingEmployeeTabs(false);
+    }
+  };
+
+  const handleSyncSingleEmployeeTab = async (emp: Employee) => {
+    if (!isGoogleSheetsConfigured(integrationConfig)) {
+      showToast('Configure your Google Sheets Apps Script Web App URL in Settings first.', 'error');
+      return;
+    }
+
+    setIsSyncingEmployeeTabs(true);
+    try {
+      const res = await syncEmployeeSheetTabToGoogleSheets(
+        emp,
+        attendanceRecords,
+        companySettings.workStartTime,
+        companySettings.workEndTime,
+        integrationConfig
+      );
+      if (res.synced) {
+        setIsGoogleSheetsSynced(true);
+        setIntegrationConfig(getIntegrationConfig());
+        showToast(`Synced ${emp.name}'s individual tab to Google Sheets!`, 'success');
+      } else {
+        showToast(res.error || `Failed to sync tab for ${emp.name}.`, 'error');
+      }
+    } finally {
+      setIsSyncingEmployeeTabs(false);
     }
   };
 
@@ -371,20 +509,8 @@ export default function App() {
   };
 
   const handleExportCsv = () => {
-    const headers = ['ID', 'Name', 'Role', 'Department', 'Email', 'Phone', 'Hired Date', 'Monthly Salary (BDT)', 'Status'];
-    const rows = employees.map((e) => [
-      e.id,
-      `"${e.name}"`,
-      `"${e.role}"`,
-      `"${e.department}"`,
-      e.email,
-      e.phone,
-      e.hiredDate,
-      `"${formatBDT(e.salary)}"`,
-      e.status,
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csvRows = buildEmployeesCsvContent(employees);
+    const csvContent = 'data:text/csv;charset=utf-8,' + csvRows;
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
@@ -438,6 +564,7 @@ export default function App() {
           title={
             activeTab === 'dashboard' ? 'Dashboard Overview' :
             activeTab === 'attendance' ? 'Daily Attendance' :
+            activeTab === 'employee-sheets' ? 'Employee Sheets' :
             activeTab === 'employees' ? 'Employee Directory' :
             activeTab === 'analytics' ? 'Analytics & Reports' : 'Settings'
           }
@@ -537,13 +664,36 @@ export default function App() {
               companySettings={companySettings}
               globalSearchQuery={searchQuery}
               onSaveAttendance={handleSaveAttendance}
+              onSaveSingleAttendance={handleSaveSingleAttendance}
               onCheckOutRecord={handleCheckOutRecord}
+              onClearAttendanceRecord={handleClearAttendanceRecord}
               onSyncToGoogleSheets={handleManualGoogleSheetsSync}
+              sheetsSyncedLedger={sheetsSyncedLedger}
               isSaving={isSavingAttendance}
               isSyncingSheets={isSyncingSheets}
               isGoogleSheetsSynced={isGoogleSheetsSynced}
               googleSheetsConfigured={isGoogleSheetsConfigured(integrationConfig)}
               onNavigateToEmployees={() => setActiveTab('employees')}
+              showToast={showToast}
+              adminName={adminAccount.name}
+            />
+          )}
+
+          {activeTab === 'employee-sheets' && (
+            <EmployeeSheetsView
+              employees={employees}
+              departments={departments}
+              attendanceRecords={attendanceRecords}
+              companySettings={companySettings}
+              selectedEmployeeId={selectedSheetEmployeeId}
+              onSelectEmployeeId={setSelectedSheetEmployeeId}
+              globalSearchQuery={searchQuery}
+              onSyncAllEmployeeTabs={handleSyncAllEmployeeTabs}
+              onSyncSingleEmployeeTab={handleSyncSingleEmployeeTab}
+              isSyncingTabs={isSyncingEmployeeTabs}
+              googleSheetsConfigured={isGoogleSheetsConfigured(integrationConfig)}
+              onNavigateToEmployees={() => setActiveTab('employees')}
+              onNavigateToSettings={() => setActiveTab('settings')}
               showToast={showToast}
               adminName={adminAccount.name}
             />
@@ -566,6 +716,7 @@ export default function App() {
                 setSelectedEmployeeDetail(emp);
                 setIsDetailModalOpen(true);
               }}
+              onOpenEmployeeSheet={handleOpenEmployeeSheet}
               onDeleteEmployee={handleDeleteEmployee}
               onExportCsv={handleExportCsv}
             />
@@ -626,6 +777,7 @@ export default function App() {
         }}
         employee={selectedEmployeeDetail}
         attendanceRecords={attendanceRecords}
+        onOpenEmployeeSheet={handleOpenEmployeeSheet}
       />
 
       <NotificationModal

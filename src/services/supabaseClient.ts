@@ -5,6 +5,9 @@ import { getIntegrationConfig, isSupabaseConfigured } from './integrations';
 export interface SupabaseEmployeeRow {
   id: string;
   name: string;
+  father_name?: string | null;
+  mother_name?: string | null;
+  nid?: string | null;
   role: string;
   department: string;
   hired_date: string;
@@ -34,6 +37,9 @@ export function mapRowToEmployee(row: SupabaseEmployeeRow): Employee {
   return {
     id: row.id,
     name: row.name,
+    fatherName: row.father_name || '',
+    motherName: row.mother_name || '',
+    nid: row.nid || '',
     role: row.role,
     department: row.department,
     hiredDate: row.hired_date,
@@ -50,6 +56,9 @@ export function mapEmployeeToRow(emp: Employee): SupabaseEmployeeRow {
   return {
     id: emp.id,
     name: emp.name,
+    father_name: emp.fatherName || '',
+    mother_name: emp.motherName || '',
+    nid: emp.nid || '',
     role: emp.role,
     department: emp.department,
     hired_date: emp.hiredDate,
@@ -113,6 +122,38 @@ export function formatSupabaseError(
   return fallback;
 }
 
+export const FULL_EMPLOYEE_COLUMNS =
+  'id, name, father_name, mother_name, nid, role, department, hired_date, email, phone, salary, address, status, photo_url';
+export const BASE_EMPLOYEE_COLUMNS =
+  'id, name, role, department, hired_date, email, phone, salary, address, status, photo_url';
+export const CORE_EMPLOYEE_COLUMNS =
+  'id, name, role, department, hired_date, email, phone, salary, address, status';
+
+export function isMissingColumnError(
+  error: { message?: string; details?: string; hint?: string; code?: string } | null | undefined,
+  status?: number
+): boolean {
+  if (!error) return false;
+  const code = (error.code || '').toUpperCase();
+  const msg = `${error.message || ''} ${error.details || ''} ${error.hint || ''}`.toLowerCase();
+  if (code === '42703' || code === 'PGRST204') return true;
+  if (msg.includes('does not exist') && msg.includes('column')) return true;
+  if (msg.includes('could not find') && msg.includes('column')) return true;
+  if (status === 400 && msg.includes('column')) return true;
+  return false;
+}
+
+export function buildLegacyEmployeeRow(
+  row: SupabaseEmployeeRow,
+  tier: 'base' | 'core'
+): Partial<SupabaseEmployeeRow> {
+  const { father_name: _f, mother_name: _m, nid: _n, photo_url, ...core } = row;
+  if (tier === 'core') {
+    return core;
+  }
+  return { ...core, photo_url };
+}
+
 export function isMissingTableError(
   error: { message?: string; code?: string } | null | undefined,
   status?: number
@@ -146,6 +187,13 @@ export function isRlsPermissionError(
 
 let cachedClient: SupabaseClient | null = null;
 let cachedSignature = '';
+let cachedEmployeeTierIndex = 0;
+
+function resetEmployeeTierIfSignatureChanged(signature: string) {
+  if (cachedSignature !== signature) {
+    cachedEmployeeTierIndex = 0;
+  }
+}
 
 export function getSupabaseClient(
   config: IntegrationConfig = getIntegrationConfig()
@@ -155,6 +203,7 @@ export function getSupabaseClient(
   }
   const signature = `${config.supabaseUrl}::${config.supabaseAnonKey}`;
   if (!cachedClient || cachedSignature !== signature) {
+    resetEmployeeTierIfSignatureChanged(signature);
     cachedClient = createClient(config.supabaseUrl, config.supabaseAnonKey, {
       auth: {
         persistSession: false,
@@ -173,15 +222,32 @@ export async function fetchEmployeesFromSupabase(): Promise<Employee[]> {
   if (!client) {
     throw new Error('Supabase is not configured.');
   }
-  const { data, error } = await client
-    .from('employees')
-    .select('id, name, role, department, hired_date, email, phone, salary, address, status, photo_url')
-    .order('hired_date', { ascending: false });
 
-  if (error) {
-    throw new Error(error.message || 'Failed to fetch employees from Supabase.');
+  const columnTiers = [FULL_EMPLOYEE_COLUMNS, BASE_EMPLOYEE_COLUMNS, CORE_EMPLOYEE_COLUMNS];
+  const startIndex = Math.min(cachedEmployeeTierIndex, columnTiers.length - 1);
+  let lastError: { message?: string; details?: string; hint?: string; code?: string } | null = null;
+  let lastStatus: number | undefined;
+
+  for (let i = startIndex; i < columnTiers.length; i++) {
+    const columns = columnTiers[i];
+    const { data, error, status } = await client
+      .from('employees')
+      .select(columns)
+      .order('hired_date', { ascending: false });
+
+    if (!error) {
+      cachedEmployeeTierIndex = i;
+      return (data as unknown as SupabaseEmployeeRow[] | null)?.map(mapRowToEmployee) || [];
+    }
+
+    lastError = error;
+    lastStatus = status;
+    if (!isMissingColumnError(error, status)) {
+      break;
+    }
   }
-  return (data as SupabaseEmployeeRow[] | null)?.map(mapRowToEmployee) || [];
+
+  throw new Error(formatSupabaseError(lastError, lastStatus, 'Failed to fetch employees from Supabase.'));
 }
 
 export async function insertEmployeeToSupabase(employee: Employee): Promise<Employee> {
@@ -189,18 +255,39 @@ export async function insertEmployeeToSupabase(employee: Employee): Promise<Empl
   if (!client) {
     throw new Error('Supabase is not configured.');
   }
-  const row = mapEmployeeToRow(employee);
-  const { data, error } = await client
-    .from('employees')
-    .insert(row)
-    .select('id, name, role, department, hired_date, email, phone, salary, address, status, photo_url')
-    .single();
+  const fullRow = mapEmployeeToRow(employee);
+  const attempts: Array<{ row: Partial<SupabaseEmployeeRow>; columns: string }> = [
+    { row: fullRow, columns: FULL_EMPLOYEE_COLUMNS },
+    { row: buildLegacyEmployeeRow(fullRow, 'base'), columns: BASE_EMPLOYEE_COLUMNS },
+    { row: buildLegacyEmployeeRow(fullRow, 'core'), columns: CORE_EMPLOYEE_COLUMNS },
+  ];
 
-  if (error) {
-    throw new Error(error.message || 'Failed to insert employee in Supabase.');
+  const startIndex = Math.min(cachedEmployeeTierIndex, attempts.length - 1);
+  let lastError: { message?: string; details?: string; hint?: string; code?: string } | null = null;
+  let lastStatus: number | undefined;
+
+  for (let i = startIndex; i < attempts.length; i++) {
+    const attempt = attempts[i];
+    const { data, error, status } = await client
+      .from('employees')
+      .insert(attempt.row)
+      .select(attempt.columns)
+      .single();
+
+    if (!error) {
+      cachedEmployeeTierIndex = i;
+      const insertedRow = Array.isArray(data) ? data[0] : data;
+      return insertedRow ? mapRowToEmployee(insertedRow as unknown as SupabaseEmployeeRow) : employee;
+    }
+
+    lastError = error;
+    lastStatus = status;
+    if (!isMissingColumnError(error, status)) {
+      break;
+    }
   }
-  const insertedRow = Array.isArray(data) ? data[0] : data;
-  return insertedRow ? mapRowToEmployee(insertedRow as SupabaseEmployeeRow) : employee;
+
+  throw new Error(formatSupabaseError(lastError, lastStatus, 'Failed to insert employee in Supabase.'));
 }
 
 export async function updateEmployeeInSupabase(employee: Employee): Promise<Employee> {
@@ -208,19 +295,40 @@ export async function updateEmployeeInSupabase(employee: Employee): Promise<Empl
   if (!client) {
     throw new Error('Supabase is not configured.');
   }
-  const row = mapEmployeeToRow(employee);
-  const { data, error } = await client
-    .from('employees')
-    .update(row)
-    .eq('id', employee.id)
-    .select('id, name, role, department, hired_date, email, phone, salary, address, status, photo_url')
-    .single();
+  const fullRow = mapEmployeeToRow(employee);
+  const attempts: Array<{ row: Partial<SupabaseEmployeeRow>; columns: string }> = [
+    { row: fullRow, columns: FULL_EMPLOYEE_COLUMNS },
+    { row: buildLegacyEmployeeRow(fullRow, 'base'), columns: BASE_EMPLOYEE_COLUMNS },
+    { row: buildLegacyEmployeeRow(fullRow, 'core'), columns: CORE_EMPLOYEE_COLUMNS },
+  ];
 
-  if (error) {
-    throw new Error(error.message || 'Failed to update employee in Supabase.');
+  const startIndex = Math.min(cachedEmployeeTierIndex, attempts.length - 1);
+  let lastError: { message?: string; details?: string; hint?: string; code?: string } | null = null;
+  let lastStatus: number | undefined;
+
+  for (let i = startIndex; i < attempts.length; i++) {
+    const attempt = attempts[i];
+    const { data, error, status } = await client
+      .from('employees')
+      .update(attempt.row)
+      .eq('id', employee.id)
+      .select(attempt.columns)
+      .single();
+
+    if (!error) {
+      cachedEmployeeTierIndex = i;
+      const updatedRow = Array.isArray(data) ? data[0] : data;
+      return updatedRow ? mapRowToEmployee(updatedRow as unknown as SupabaseEmployeeRow) : employee;
+    }
+
+    lastError = error;
+    lastStatus = status;
+    if (!isMissingColumnError(error, status)) {
+      break;
+    }
   }
-  const updatedRow = Array.isArray(data) ? data[0] : data;
-  return updatedRow ? mapRowToEmployee(updatedRow as SupabaseEmployeeRow) : employee;
+
+  throw new Error(formatSupabaseError(lastError, lastStatus, 'Failed to update employee in Supabase.'));
 }
 
 export async function deleteEmployeeFromSupabase(employeeId: string): Promise<void> {
@@ -381,6 +489,9 @@ export const SUPABASE_SCHEMA_SQL = `-- Run this in your Supabase SQL Editor (saf
 CREATE TABLE IF NOT EXISTS employees (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  father_name TEXT DEFAULT '',
+  mother_name TEXT DEFAULT '',
+  nid TEXT DEFAULT '',
   role TEXT NOT NULL,
   department TEXT NOT NULL,
   hired_date DATE NOT NULL,
@@ -391,6 +502,10 @@ CREATE TABLE IF NOT EXISTS employees (
   status TEXT DEFAULT 'Active',
   photo_url TEXT DEFAULT ''
 );
+
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS father_name TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS mother_name TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS nid TEXT DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS attendance (
   id TEXT PRIMARY KEY,

@@ -13,6 +13,7 @@ import {
   Eye,
   Trash2,
   Download,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { formatBDT } from '../utils/attendanceUtils';
 import { EmployeeAvatar } from './EmployeeAvatar';
@@ -24,6 +25,7 @@ interface EmployeeListProps {
   onOpenAddModal: () => void;
   onOpenEditModal: (emp: Employee) => void;
   onOpenDetailModal: (emp: Employee) => void;
+  onOpenEmployeeSheet?: (emp: Employee) => void;
   onDeleteEmployee: (id: string) => void;
   onExportCsv: () => void;
 }
@@ -35,6 +37,7 @@ export const EmployeeList: React.FC<EmployeeListProps> = ({
   onOpenAddModal,
   onOpenEditModal,
   onOpenDetailModal,
+  onOpenEmployeeSheet,
   onDeleteEmployee,
   onExportCsv,
 }) => {
@@ -246,6 +249,19 @@ export const EmployeeList: React.FC<EmployeeListProps> = ({
                             <Eye className="w-3.5 h-3.5 text-slate-400" />
                             <span>View Details</span>
                           </button>
+                          {onOpenEmployeeSheet && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMenuId(null);
+                                onOpenEmployeeSheet(emp);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                            >
+                              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Attendance Sheet</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -306,13 +322,24 @@ export const EmployeeList: React.FC<EmployeeListProps> = ({
                       {formatBDT(emp.salary)}/mo
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenDetailModal(emp)}
-                    className="text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    View Profile &rarr;
-                  </button>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {onOpenEmployeeSheet && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenEmployeeSheet(emp)}
+                        className="text-xs font-medium text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        Sheet
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenDetailModal(emp)}
+                      className="text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      View Profile &rarr;
+                    </button>
+                  </div>
                 </div>
               </div>
             );

@@ -1,10 +1,14 @@
 import { AttendanceRecord, Employee, IntegrationConfig } from '../types';
 import { getIntegrationConfig, isGoogleSheetsConfigured, markGoogleSheetsSynced } from './integrations';
+import { buildEmployeeAttendanceSheet, buildEmployeeSheetTabName } from '../utils/attendanceUtils';
 
 export interface EmployeeWebhookPayload {
   type: 'employee';
   id: string;
   name: string;
+  father_name: string;
+  mother_name: string;
+  nid: string;
   role: string;
   department: string;
   phone: string;
@@ -22,6 +26,33 @@ export interface AttendanceWebhookPayload {
   check_out: string;
   working_hours: number;
   note: string;
+  employee_id?: string;
+  role?: string;
+  department?: string;
+  overtime_hours?: number;
+  sheet_tab_name?: string;
+}
+
+export interface EmployeeSheetInitPayload {
+  type: 'employee_sheet_init';
+  employee_id: string;
+  employee_name: string;
+  sheet_tab_name: string;
+  role: string;
+  department: string;
+  phone: string;
+  email: string;
+  hired_date: string;
+  status: string;
+  records: Array<{
+    date: string;
+    status: string;
+    check_in: string;
+    check_out: string;
+    working_hours: number;
+    overtime_hours: number;
+    note: string;
+  }>;
 }
 
 export function buildEmployeeWebhookPayload(emp: Employee): EmployeeWebhookPayload {
@@ -29,6 +60,9 @@ export function buildEmployeeWebhookPayload(emp: Employee): EmployeeWebhookPaylo
     type: 'employee',
     id: emp.id,
     name: emp.name,
+    father_name: emp.fatherName || '',
+    mother_name: emp.motherName || '',
+    nid: emp.nid || '',
     role: emp.role,
     department: emp.department,
     phone: emp.phone,
@@ -40,9 +74,10 @@ export function buildEmployeeWebhookPayload(emp: Employee): EmployeeWebhookPaylo
 
 export function buildAttendanceWebhookPayload(
   record: AttendanceRecord,
-  employeeName: string
+  employeeName: string,
+  employee?: Employee
 ): AttendanceWebhookPayload {
-  return {
+  const base: AttendanceWebhookPayload = {
     type: 'attendance',
     date: record.date,
     employee_name: employeeName,
@@ -52,11 +87,62 @@ export function buildAttendanceWebhookPayload(
     working_hours: Number(record.workingHours ?? 0),
     note: record.notes || '',
   };
+
+  if (employee) {
+    base.employee_id = employee.id;
+    base.role = employee.role;
+    base.department = employee.department;
+    base.overtime_hours = Number(record.overtimeHours ?? 0);
+    base.sheet_tab_name = buildEmployeeSheetTabName(employee.name, employee.id);
+  }
+
+  return base;
+}
+
+export function buildEmployeeSheetInitPayload(
+  employee: Employee,
+  attendanceRecords: AttendanceRecord[],
+  workStartTime: string = '10:00',
+  workEndTime: string = '19:00'
+): EmployeeSheetInitPayload {
+  const sheet = buildEmployeeAttendanceSheet(
+    employee,
+    attendanceRecords,
+    workStartTime,
+    workEndTime,
+    'asc'
+  );
+
+  return {
+    type: 'employee_sheet_init',
+    employee_id: employee.id,
+    employee_name: employee.name,
+    sheet_tab_name: sheet.sheetTabName,
+    role: employee.role,
+    department: employee.department,
+    phone: employee.phone || '',
+    email: employee.email || '',
+    hired_date: employee.hiredDate || '',
+    status: employee.status,
+    records: sheet.records.map((row) => ({
+      date: row.date,
+      status: row.status,
+      check_in: row.checkInTime,
+      check_out: row.checkOutTime,
+      working_hours: row.workingHours,
+      overtime_hours: row.overtimeHours,
+      note: row.notes,
+    })),
+  };
 }
 
 export async function postToGoogleSheetsWebhook(
   webhookUrl: string,
-  payload: EmployeeWebhookPayload | AttendanceWebhookPayload | { type: 'ping' }
+  payload:
+    | EmployeeWebhookPayload
+    | AttendanceWebhookPayload
+    | EmployeeSheetInitPayload
+    | { type: 'ping' }
 ): Promise<{ ok: boolean; error?: string }> {
   const url = webhookUrl.trim();
   if (!url) {
@@ -121,26 +207,105 @@ export async function syncEmployeeToGoogleSheets(
   return { synced: false, error: res.error };
 }
 
+export const SHEETS_SYNC_LEDGER_KEY = 'workforce_sheets_synced_attendance_v1';
+
+export function getAttendanceSyncKey(date: string, employeeId: string): string {
+  return `${date}::${employeeId}`;
+}
+
+export function getSyncedAttendanceLedger(): Record<string, string> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(SHEETS_SYNC_LEDGER_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSyncedAttendanceLedger(ledger: Record<string, string>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(SHEETS_SYNC_LEDGER_KEY, JSON.stringify(ledger));
+  } catch {
+    // Ignore storage quota errors safely
+  }
+}
+
+export function isAttendanceSyncedToSheets(
+  date: string,
+  employeeId: string,
+  ledger: Record<string, string> = getSyncedAttendanceLedger()
+): boolean {
+  return Boolean(ledger[getAttendanceSyncKey(date, employeeId)]);
+}
+
+export function markAttendanceSyncedToSheets(
+  records: AttendanceRecord[],
+  timestamp: string = new Date().toISOString()
+): Record<string, string> {
+  const next = { ...getSyncedAttendanceLedger() };
+  records.forEach((rec) => {
+    if (rec.date && rec.employeeId) {
+      next[getAttendanceSyncKey(rec.date, rec.employeeId)] = timestamp;
+    }
+  });
+  saveSyncedAttendanceLedger(next);
+  return next;
+}
+
+export function filterUnsyncedAttendanceRecords(
+  records: AttendanceRecord[],
+  ledger: Record<string, string> = getSyncedAttendanceLedger()
+): { unsynced: AttendanceRecord[]; skippedCount: number } {
+  const unsynced: AttendanceRecord[] = [];
+  const seenInBatch = new Set<string>();
+  let skippedCount = 0;
+
+  records.forEach((rec) => {
+    const key = getAttendanceSyncKey(rec.date, rec.employeeId);
+    if (ledger[key] || seenInBatch.has(key)) {
+      skippedCount += 1;
+      return;
+    }
+    seenInBatch.add(key);
+    unsynced.push(rec);
+  });
+
+  return { unsynced, skippedCount };
+}
+
 export async function syncAttendanceBatchToGoogleSheets(
   records: AttendanceRecord[],
   employees: Employee[],
   config: IntegrationConfig = getIntegrationConfig()
-): Promise<{ syncedCount: number; failedCount: number; error?: string }> {
+): Promise<{ syncedCount: number; failedCount: number; skippedCount: number; error?: string }> {
   if (!isGoogleSheetsConfigured(config) || records.length === 0) {
-    return { syncedCount: 0, failedCount: 0 };
+    return { syncedCount: 0, failedCount: 0, skippedCount: 0 };
   }
 
-  const empNameById = new Map(employees.map((e) => [e.id, e.name]));
+  const { unsynced, skippedCount } = filterUnsyncedAttendanceRecords(records);
+  if (unsynced.length === 0) {
+    return { syncedCount: 0, failedCount: 0, skippedCount };
+  }
+
+  const empById = new Map(employees.map((e) => [e.id, e]));
   let syncedCount = 0;
   let failedCount = 0;
   let lastError: string | undefined;
 
-  for (const record of records) {
-    const name = empNameById.get(record.employeeId) || 'Employee';
-    const payload = buildAttendanceWebhookPayload(record, name);
+  for (const record of unsynced) {
+    const employee = empById.get(record.employeeId);
+    const name = employee?.name || 'Employee';
+    const payload = buildAttendanceWebhookPayload(record, name, employee);
     const res = await postToGoogleSheetsWebhook(config.googleSheetsWebhookUrl, payload);
     if (res.ok) {
       syncedCount++;
+      markAttendanceSyncedToSheets([record]);
     } else {
       failedCount++;
       lastError = res.error;
@@ -151,25 +316,197 @@ export async function syncAttendanceBatchToGoogleSheets(
     markGoogleSheetsSynced();
   }
 
-  return { syncedCount, failedCount, error: lastError };
+  return { syncedCount, failedCount, skippedCount, error: lastError };
 }
 
-export const GOOGLE_APPS_SCRIPT_SNIPPET = `function doPost(e) {
+export async function syncEmployeeSheetTabToGoogleSheets(
+  employee: Employee,
+  attendanceRecords: AttendanceRecord[],
+  workStartTime: string = '10:00',
+  workEndTime: string = '19:00',
+  config: IntegrationConfig = getIntegrationConfig()
+): Promise<{ synced: boolean; error?: string }> {
+  if (!isGoogleSheetsConfigured(config)) {
+    return { synced: false, error: 'Google Sheets Webhook URL is not configured.' };
+  }
+  const payload = buildEmployeeSheetInitPayload(
+    employee,
+    attendanceRecords,
+    workStartTime,
+    workEndTime
+  );
+  const res = await postToGoogleSheetsWebhook(config.googleSheetsWebhookUrl, payload);
+  if (res.ok) {
+    markGoogleSheetsSynced();
+    return { synced: true };
+  }
+  return { synced: false, error: res.error };
+}
+
+export async function syncAllEmployeeSheetTabsToGoogleSheets(
+  employees: Employee[],
+  attendanceRecords: AttendanceRecord[],
+  workStartTime: string = '10:00',
+  workEndTime: string = '19:00',
+  config: IntegrationConfig = getIntegrationConfig()
+): Promise<{ syncedTabs: number; failedTabs: number; error?: string }> {
+  if (!isGoogleSheetsConfigured(config) || employees.length === 0) {
+    return { syncedTabs: 0, failedTabs: 0 };
+  }
+
+  let syncedTabs = 0;
+  let failedTabs = 0;
+  let lastError: string | undefined;
+
+  for (const emp of employees) {
+    const res = await syncEmployeeSheetTabToGoogleSheets(
+      emp,
+      attendanceRecords,
+      workStartTime,
+      workEndTime,
+      config
+    );
+    if (res.synced) {
+      syncedTabs += 1;
+    } else {
+      failedTabs += 1;
+      lastError = res.error;
+    }
+  }
+
+  if (syncedTabs > 0) {
+    markGoogleSheetsSynced();
+  }
+
+  return { syncedTabs, failedTabs, error: lastError };
+}
+
+export const GOOGLE_APPS_SCRIPT_SNIPPET = `function sanitizeTabName_(rawName, empId) {
+  var base = String(rawName || '').replace(/[\\[\\]*?:\\/\\\\]/g, ' ').replace(/\\s+/g, ' ').trim();
+  var suffix = empId ? String(empId).replace(/[\\[\\]*?:\\/\\\\]/g, '').slice(-4) : '';
+  if (!base) base = suffix ? ('Employee ' + suffix) : 'Employee';
+  if (base.toLowerCase() === 'employees' || base.toLowerCase() === 'attendance') {
+    base = suffix ? (base + ' (' + suffix + ')') : (base + ' Staff');
+  }
+  return base.slice(0, 100);
+}
+
+function formatDateCell_(val) {
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  return String(val || '').trim();
+}
+
+function ensureEmployeeTab_(ss, meta) {
+  var tabName = meta.sheet_tab_name || sanitizeTabName_(meta.employee_name || meta.name, meta.employee_id || meta.id);
+  var sheet = ss.getSheetByName(tabName);
+  if (!sheet) {
+    sheet = ss.insertSheet(tabName);
+  }
+  if (sheet.getLastRow() < 6) {
+    sheet.clear();
+    var empName = meta.employee_name || meta.name || tabName;
+    sheet.getRange('A1:G1').merge().setValue('RunBD Attendance Sheet — ' + empName)
+      .setBackground('#1E1B4B').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(12);
+    sheet.getRange('A2:G2').setValues([[
+      'ID: ' + (meta.employee_id || meta.id || '-'),
+      'Role: ' + (meta.role || '-'),
+      'Dept: ' + (meta.department || '-'),
+      'Phone: ' + (meta.phone || '-'),
+      'Email: ' + (meta.email || '-'),
+      'Status: ' + (meta.status || 'Active'),
+      'Updated: ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd')
+    ]]).setBackground('#F8FAFC').setFontColor('#334155').setFontSize(9);
+
+    sheet.getRange('A3:G3').setValues([[
+      'Total Days', 'Present', 'Late', 'Absent', 'On Leave', 'Total Working Hrs', 'Total Overtime Hrs'
+    ]]).setBackground('#EEF2FF').setFontColor('#312E81').setFontWeight('bold').setFontSize(9);
+
+    sheet.getRange('A4:G4').setFormulas([[
+      '=COUNTA(A7:A)',
+      '=COUNTIF(B7:B,"Present")',
+      '=COUNTIF(B7:B,"Late")',
+      '=COUNTIF(B7:B,"Absent")',
+      '=COUNTIF(B7:B,"Leave")',
+      '=SUM(E7:E)',
+      '=SUM(F7:F)'
+    ]]).setBackground('#FFFFFF').setFontWeight('bold').setFontSize(11);
+
+    sheet.getRange('A6:G6').setValues([[
+      'Date', 'Status', 'Check In', 'Check Out', 'Working Hours', 'Overtime Hours', 'Note'
+    ]]).setBackground('#0F172A').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(10);
+
+    sheet.setFrozenRows(6);
+    sheet.setColumnWidths(1, 7, 130);
+  }
+  return sheet;
+}
+
+function appendUniqueDateRow_(sheet, row) {
+  var lastRow = sheet.getLastRow();
+  var targetDate = String(row.date || '').trim();
+  if (!targetDate) return false;
+  if (lastRow >= 7) {
+    var existingDates = sheet.getRange(7, 1, lastRow - 6, 1).getValues();
+    for (var i = 0; i < existingDates.length; i++) {
+      if (formatDateCell_(existingDates[i][0]) === targetDate) {
+        return false; // Duplicate date blocked for this employee tab
+      }
+    }
+  }
+  sheet.appendRow([
+    targetDate,
+    row.status || '',
+    row.check_in || '',
+    row.check_out || '',
+    Number(row.working_hours || 0),
+    Number(row.overtime_hours || 0),
+    row.note || ''
+  ]);
+  return true;
+}
+
+function doPost(e) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var data = JSON.parse(e.postData.contents);
 
   if (data.type === 'employee') {
     var empSheet = ss.getSheetByName('Employees') || ss.insertSheet('Employees');
     if (empSheet.getLastRow() === 0) {
-      empSheet.appendRow(['ID', 'Name', 'Role', 'Department', 'Phone', 'Email', 'Salary (BDT)', 'Status']);
+      empSheet.appendRow(['ID', 'Name', 'Father Name', 'Mother Name', 'NID', 'Role', 'Department', 'Phone', 'Email', 'Salary (BDT)', 'Status']);
     }
-    empSheet.appendRow([data.id, data.name, data.role, data.department, data.phone, data.email, data.salary, data.status]);
+    empSheet.appendRow([data.id, data.name, data.father_name, data.mother_name, data.nid, data.role, data.department, data.phone, data.email, data.salary, data.status]);
+    ensureEmployeeTab_(ss, data);
+  } else if (data.type === 'employee_sheet_init') {
+    var empTab = ensureEmployeeTab_(ss, data);
+    var recs = data.records || [];
+    for (var r = 0; r < recs.length; r++) {
+      appendUniqueDateRow_(empTab, recs[r]);
+    }
   } else if (data.type === 'attendance') {
+    // 1. Update main Attendance sheet (1 entry per employee per day)
     var attSheet = ss.getSheetByName('Attendance') || ss.insertSheet('Attendance');
     if (attSheet.getLastRow() === 0) {
       attSheet.appendRow(['Date', 'Employee Name', 'Status', 'Check In', 'Check Out', 'Working Hours', 'Note']);
     }
-    attSheet.appendRow([data.date, data.employee_name, data.status, data.check_in, data.check_out, data.working_hours, data.note]);
+    var values = attSheet.getDataRange().getValues();
+    var alreadyInMain = false;
+    for (var i = 1; i < values.length; i++) {
+      var rowDate = formatDateCell_(values[i][0]);
+      var rowName = String(values[i][1]).trim();
+      if (rowDate === String(data.date).trim() && rowName === String(data.employee_name).trim()) {
+        alreadyInMain = true;
+        break;
+      }
+    }
+    if (!alreadyInMain) {
+      attSheet.appendRow([data.date, data.employee_name, data.status, data.check_in, data.check_out, data.working_hours, data.note]);
+    }
+
+    // 2. Also log to this employee's individual tab (duplicate date blocked)
+    var personalTab = ensureEmployeeTab_(ss, data);
+    appendUniqueDateRow_(personalTab, data);
   }
 
   return ContentService

@@ -171,3 +171,505 @@ export function buildDailyReportData(
     rows,
   };
 }
+
+function escapeCsvCell(value: string | number | undefined | null): string {
+  const str = String(value ?? '');
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+export function buildEmployeesCsvContent(employees: Employee[]): string {
+  const headers = [
+    'ID',
+    'Name',
+    "Father's Name",
+    "Mother's Name",
+    'NID',
+    'Role',
+    'Department',
+    'Email',
+    'Phone',
+    'Hired Date',
+    'Monthly Salary (BDT)',
+    'Status',
+  ];
+
+  const rows = employees.map((e) => [
+    e.id,
+    escapeCsvCell(e.name),
+    escapeCsvCell(e.fatherName || ''),
+    escapeCsvCell(e.motherName || ''),
+    escapeCsvCell(e.nid || ''),
+    escapeCsvCell(e.role),
+    escapeCsvCell(e.department),
+    e.email,
+    escapeCsvCell(e.phone),
+    e.hiredDate,
+    escapeCsvCell(formatBDT(e.salary)),
+    e.status,
+  ]);
+
+  return [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+}
+
+export const QUICK_NOTE_PRESETS = [
+  'Traffic',
+  'Client Visit',
+  'Sick Leave',
+  'Personal Leave',
+  'Half Day',
+] as const;
+
+export type AttendanceFilterStatus = 'All' | AttendanceStatus | 'Unmarked';
+
+export interface AttendanceStatusCounts {
+  total: number;
+  present: number;
+  late: number;
+  absent: number;
+  leave: number;
+  unmarked: number;
+}
+
+export function getRowAttendanceStatus(
+  dailyMap: Record<string, Partial<AttendanceRecord>>,
+  employeeId: string
+): AttendanceStatus | 'Unmarked' {
+  return dailyMap[employeeId]?.status || 'Unmarked';
+}
+
+export function computeAttendanceStatusCounts(
+  employees: Employee[],
+  dailyMap: Record<string, Partial<AttendanceRecord>>
+): AttendanceStatusCounts {
+  let present = 0;
+  let late = 0;
+  let absent = 0;
+  let leave = 0;
+  let unmarked = 0;
+
+  employees.forEach((emp) => {
+    const status = getRowAttendanceStatus(dailyMap, emp.id);
+    if (status === 'Present') present += 1;
+    else if (status === 'Late') late += 1;
+    else if (status === 'Absent') absent += 1;
+    else if (status === 'Leave') leave += 1;
+    else unmarked += 1;
+  });
+
+  return {
+    total: employees.length,
+    present,
+    late,
+    absent,
+    leave,
+    unmarked,
+  };
+}
+
+export function filterAttendanceEmployees(
+  employees: Employee[],
+  dailyMap: Record<string, Partial<AttendanceRecord>>,
+  filters: {
+    searchQuery?: string;
+    department?: string;
+    status?: AttendanceFilterStatus;
+  }
+): Employee[] {
+  const query = (filters.searchQuery || '').trim().toLowerCase();
+  const department = filters.department || 'All';
+  const statusFilter = filters.status || 'All';
+
+  return employees.filter((emp) => {
+    const matchesSearch =
+      !query ||
+      emp.name.toLowerCase().includes(query) ||
+      emp.role.toLowerCase().includes(query) ||
+      emp.department.toLowerCase().includes(query);
+
+    const matchesDept = department === 'All' || emp.department === department;
+    const rowStatus = getRowAttendanceStatus(dailyMap, emp.id);
+    const matchesStatus = statusFilter === 'All' || rowStatus === statusFilter;
+
+    return matchesSearch && matchesDept && matchesStatus;
+  });
+}
+
+export function getActiveCheckOutCandidates(
+  employees: Employee[],
+  dailyMap: Record<string, Partial<AttendanceRecord>>
+): Employee[] {
+  return employees.filter((emp) => {
+    const rec = dailyMap[emp.id];
+    if (!rec) return false;
+    const isPresentOrLate = rec.status === 'Present' || rec.status === 'Late';
+    const hasCheckIn = parseTimeToMinutes(rec.checkInTime) !== null;
+    const missingCheckOut = !rec.checkOutTime || !rec.checkOutTime.trim();
+    return isPresentOrLate && hasCheckIn && missingCheckOut;
+  });
+}
+
+export type BulkAttendanceActionType =
+  | 'present_shift'
+  | 'present_now'
+  | 'absent'
+  | 'leave'
+  | 'mark_unmarked_absent'
+  | 'checkout_active';
+
+export function buildBulkAttendanceUpdate(params: {
+  employees: Employee[];
+  dailyMap: Record<string, Partial<AttendanceRecord>>;
+  selectedIds: string[];
+  action: BulkAttendanceActionType;
+  selectedDate: string;
+  workStartTime: string;
+  workEndTime: string;
+  lateGraceMinutes: number;
+  nowTime: string;
+}): {
+  nextMap: Record<string, Partial<AttendanceRecord>>;
+  affectedRecords: AttendanceRecord[];
+} {
+  const {
+    employees,
+    dailyMap,
+    selectedIds,
+    action,
+    selectedDate,
+    workStartTime,
+    workEndTime,
+    lateGraceMinutes,
+    nowTime,
+  } = params;
+
+  const selectedSet = new Set(selectedIds);
+  const nextMap: Record<string, Partial<AttendanceRecord>> = { ...dailyMap };
+  const affectedRecords: AttendanceRecord[] = [];
+  const shiftMetrics = calculateShiftMetrics(workStartTime, workEndTime, workStartTime, workEndTime);
+
+  const pushRecord = (empId: string, entry: Partial<AttendanceRecord>) => {
+    nextMap[empId] = entry;
+    affectedRecords.push({
+      id: `att-${empId}-${selectedDate}`,
+      employeeId: empId,
+      date: selectedDate,
+      status: entry.status || 'Present',
+      checkInTime: entry.checkInTime,
+      checkOutTime: entry.checkOutTime,
+      notes: entry.notes || '',
+      workingHours: entry.workingHours ?? 0,
+      overtimeHours: entry.overtimeHours ?? 0,
+    });
+  };
+
+  if (action === 'present_shift') {
+    const status = evaluateCheckInStatus(workStartTime, workStartTime, lateGraceMinutes);
+    employees.forEach((emp) => {
+      if (!selectedSet.has(emp.id)) return;
+      const existing = nextMap[emp.id] || {};
+      pushRecord(emp.id, {
+        ...existing,
+        employeeId: emp.id,
+        date: selectedDate,
+        status,
+        checkInTime: workStartTime,
+        checkOutTime: workEndTime,
+        notes: existing.notes || '',
+        workingHours: shiftMetrics.workingHours,
+        overtimeHours: shiftMetrics.overtimeHours,
+      });
+    });
+  } else if (action === 'present_now') {
+    const status = evaluateCheckInStatus(nowTime, workStartTime, lateGraceMinutes);
+    employees.forEach((emp) => {
+      if (!selectedSet.has(emp.id)) return;
+      const existing = nextMap[emp.id] || {};
+      pushRecord(emp.id, {
+        ...existing,
+        employeeId: emp.id,
+        date: selectedDate,
+        status,
+        checkInTime: nowTime,
+        checkOutTime: '',
+        notes: existing.notes || '',
+        workingHours: 0,
+        overtimeHours: 0,
+      });
+    });
+  } else if (action === 'absent' || action === 'leave') {
+    const targetStatus: AttendanceStatus = action === 'absent' ? 'Absent' : 'Leave';
+    employees.forEach((emp) => {
+      if (!selectedSet.has(emp.id)) return;
+      const existing = nextMap[emp.id] || {};
+      pushRecord(emp.id, {
+        ...existing,
+        employeeId: emp.id,
+        date: selectedDate,
+        status: targetStatus,
+        checkInTime: undefined,
+        checkOutTime: undefined,
+        notes: existing.notes || '',
+        workingHours: 0,
+        overtimeHours: 0,
+      });
+    });
+  } else if (action === 'mark_unmarked_absent') {
+    employees.forEach((emp) => {
+      if (getRowAttendanceStatus(nextMap, emp.id) !== 'Unmarked') return;
+      pushRecord(emp.id, {
+        employeeId: emp.id,
+        date: selectedDate,
+        status: 'Absent',
+        checkInTime: undefined,
+        checkOutTime: undefined,
+        notes: '',
+        workingHours: 0,
+        overtimeHours: 0,
+      });
+    });
+  } else if (action === 'checkout_active') {
+    const activeCandidates = getActiveCheckOutCandidates(employees, nextMap);
+    activeCandidates.forEach((emp) => {
+      const existing = nextMap[emp.id] || {};
+      const checkIn = existing.checkInTime || workStartTime;
+      const metrics = calculateShiftMetrics(checkIn, nowTime, workStartTime, workEndTime);
+      const status =
+        existing.status || evaluateCheckInStatus(checkIn, workStartTime, lateGraceMinutes);
+      pushRecord(emp.id, {
+        ...existing,
+        employeeId: emp.id,
+        date: selectedDate,
+        status,
+        checkInTime: checkIn,
+        checkOutTime: nowTime,
+        notes: existing.notes || '',
+        workingHours: metrics.workingHours,
+        overtimeHours: metrics.overtimeHours,
+      });
+    });
+  }
+
+  return { nextMap, affectedRecords };
+}
+
+export function applyQuickNotePreset(
+  currentNote: string | undefined,
+  preset: string
+): string {
+  const trimmed = (currentNote || '').trim();
+  if (trimmed === preset) return '';
+  return preset;
+}
+
+const RESERVED_SHEET_TABS = new Set(['employees', 'attendance']);
+
+/**
+ * Generates a deterministic, Google-Sheets-compliant tab name (<= 100 chars, no []:*?/\)
+ * for an individual employee without colliding with main "Employees" or "Attendance" tabs.
+ */
+export function buildEmployeeSheetTabName(employeeName: string, employeeId?: string): string {
+  const cleaned = (employeeName || '')
+    .replace(/[[\]*?:/\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const shortSuffix = employeeId
+    ? employeeId.replace(/[[\]*?:/\\]/g, '').slice(-4).trim()
+    : '';
+
+  let base = cleaned || (shortSuffix ? `Employee ${shortSuffix}` : 'Employee');
+
+  if (RESERVED_SHEET_TABS.has(base.toLowerCase())) {
+    base = shortSuffix ? `${base} (${shortSuffix})` : `${base} Staff`;
+  }
+
+  if (base.length > 100) {
+    base = base.slice(0, 100).trim();
+  }
+
+  return base;
+}
+
+export interface EmployeeAttendanceSheetRow {
+  id: string;
+  date: string;
+  status: AttendanceStatus;
+  checkInTime: string;
+  checkOutTime: string;
+  checkInDisplay: string;
+  checkOutDisplay: string;
+  workingHours: number;
+  overtimeHours: number;
+  notes: string;
+}
+
+export interface EmployeeAttendanceSheetSummary {
+  employee: Employee;
+  sheetTabName: string;
+  totalLoggedDays: number;
+  presentCount: number;
+  lateCount: number;
+  absentCount: number;
+  leaveCount: number;
+  totalWorkingHours: number;
+  totalOvertimeHours: number;
+  attendanceRate: number;
+  records: EmployeeAttendanceSheetRow[];
+}
+
+/**
+ * Builds an organized individual attendance sheet summary & chronological log for one employee.
+ */
+export function buildEmployeeAttendanceSheet(
+  employee: Employee,
+  attendanceRecords: AttendanceRecord[],
+  workStartTime: string = '10:00',
+  workEndTime: string = '19:00',
+  sortOrder: 'desc' | 'asc' = 'desc'
+): EmployeeAttendanceSheetSummary {
+  const filtered = attendanceRecords
+    .filter((r) => r.employeeId === employee.id)
+    .slice()
+    .sort((a, b) =>
+      sortOrder === 'asc'
+        ? a.date.localeCompare(b.date)
+        : b.date.localeCompare(a.date)
+    );
+
+  let presentCount = 0;
+  let lateCount = 0;
+  let absentCount = 0;
+  let leaveCount = 0;
+  let workingHoursSum = 0;
+  let overtimeHoursSum = 0;
+
+  const rows: EmployeeAttendanceSheetRow[] = filtered.map((rec) => {
+    if (rec.status === 'Present') presentCount += 1;
+    else if (rec.status === 'Late') lateCount += 1;
+    else if (rec.status === 'Absent') absentCount += 1;
+    else if (rec.status === 'Leave') leaveCount += 1;
+
+    const isOff = rec.status === 'Absent' || rec.status === 'Leave';
+    const checkInTime = isOff ? '' : rec.checkInTime || '';
+    const checkOutTime = isOff ? '' : rec.checkOutTime || '';
+
+    const hasBothTimes =
+      !isOff &&
+      parseTimeToMinutes(checkInTime) !== null &&
+      parseTimeToMinutes(checkOutTime) !== null;
+
+    const computed = hasBothTimes
+      ? calculateShiftMetrics(checkInTime, checkOutTime, workStartTime, workEndTime)
+      : { workingHours: 0, overtimeHours: 0 };
+
+    const workingHours = isOff
+      ? 0
+      : rec.workingHours !== undefined && rec.workingHours > 0
+        ? Number(rec.workingHours)
+        : computed.workingHours;
+
+    const overtimeHours = isOff
+      ? 0
+      : rec.overtimeHours !== undefined && rec.overtimeHours > 0
+        ? Number(rec.overtimeHours)
+        : computed.overtimeHours;
+
+    workingHoursSum += workingHours;
+    overtimeHoursSum += overtimeHours;
+
+    return {
+      id: rec.id,
+      date: rec.date,
+      status: rec.status,
+      checkInTime,
+      checkOutTime,
+      checkInDisplay: checkInTime ? formatTime12Hour(checkInTime) : '—',
+      checkOutDisplay: checkOutTime ? formatTime12Hour(checkOutTime) : '—',
+      workingHours: Number(workingHours.toFixed(1)),
+      overtimeHours: Number(overtimeHours.toFixed(1)),
+      notes: rec.notes || '',
+    };
+  });
+
+  const totalLoggedDays = rows.length;
+  const attendedDays = presentCount + lateCount;
+  const attendanceRate =
+    totalLoggedDays > 0 ? Number(((attendedDays / totalLoggedDays) * 100).toFixed(1)) : 0;
+
+  return {
+    employee,
+    sheetTabName: buildEmployeeSheetTabName(employee.name, employee.id),
+    totalLoggedDays,
+    presentCount,
+    lateCount,
+    absentCount,
+    leaveCount,
+    totalWorkingHours: Number(workingHoursSum.toFixed(1)),
+    totalOvertimeHours: Number(overtimeHoursSum.toFixed(1)),
+    attendanceRate,
+    records: rows,
+  };
+}
+
+/**
+ * Generates an organized CSV document for a single employee's individual attendance sheet.
+ */
+export function buildSingleEmployeeSheetCsvContent(sheet: EmployeeAttendanceSheetSummary): string {
+  const { employee } = sheet;
+  const lines: string[] = [
+    ['Employee Attendance Sheet', escapeCsvCell(employee.name)].join(','),
+    [
+      'Employee ID',
+      escapeCsvCell(employee.id),
+      'Department',
+      escapeCsvCell(employee.department),
+      'Role',
+      escapeCsvCell(employee.role),
+    ].join(','),
+    [
+      'Phone',
+      escapeCsvCell(employee.phone || ''),
+      'Email',
+      escapeCsvCell(employee.email || ''),
+      'Sheet Tab',
+      escapeCsvCell(sheet.sheetTabName),
+    ].join(','),
+    '',
+    [
+      'Total Days',
+      'Present',
+      'Late',
+      'Absent',
+      'On Leave',
+      'Attendance Rate (%)',
+      'Total Working Hours',
+      'Total Overtime Hours',
+    ].join(','),
+    [
+      sheet.totalLoggedDays,
+      sheet.presentCount,
+      sheet.lateCount,
+      sheet.absentCount,
+      sheet.leaveCount,
+      `${sheet.attendanceRate}%`,
+      sheet.totalWorkingHours.toFixed(1),
+      sheet.totalOvertimeHours.toFixed(1),
+    ].join(','),
+    '',
+    ['Date', 'Status', 'Check In', 'Check Out', 'Working Hours', 'Overtime Hours', 'Notes'].join(','),
+    ...sheet.records.map((row) =>
+      [
+        row.date,
+        row.status,
+        escapeCsvCell(row.checkInDisplay),
+        escapeCsvCell(row.checkOutDisplay),
+        row.workingHours.toFixed(1),
+        row.overtimeHours.toFixed(1),
+        escapeCsvCell(row.notes),
+      ].join(',')
+    ),
+  ];
+
+  return lines.join('\n');
+}
+
