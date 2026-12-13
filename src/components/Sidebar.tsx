@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { getInitials } from '../services/auth';
+import { AppTab, buildRoutePath } from '../utils/routing';
 
 interface SidebarProps {
   activeTab: string;
@@ -39,7 +40,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const dailyTotal = attendanceEligibleCount ?? employeeCount;
-  const mainNav = [
+  const mainNav: Array<{
+    id: AppTab;
+    label: string;
+    icon: typeof LayoutDashboard;
+    badge?: string;
+    count?: number;
+  }> = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     {
       id: 'attendance',
@@ -51,12 +58,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'employees', label: 'Employee List', icon: Users, count: employeeCount },
   ];
 
-  const systemNav = [
+  const systemNav: Array<{ id: AppTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'analytics', label: 'Analytics & Reports', icon: BarChart3 },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
-  const handleSelectTab = (tabId: string) => {
+  const handleSelectTab = (tabId: AppTab) => {
     setActiveTab(tabId);
     onCloseMobile();
   };
@@ -103,11 +110,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {mainNav.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
+              const href = buildRoutePath(item.id);
               return (
-                <button
+                <a
                   key={item.id}
-                  type="button"
-                  onClick={() => handleSelectTab(item.id)}
+                  href={href}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      handleSelectTab(item.id);
+                    }
+                  }}
                   className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
                     isActive
                       ? 'bg-indigo-50 text-indigo-700 font-semibold'
@@ -144,7 +158,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       {item.count}
                     </span>
                   )}
-                </button>
+                </a>
               );
             })}
           </nav>
@@ -158,11 +172,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {systemNav.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
+              const href = buildRoutePath(item.id);
               return (
-                <button
+                <a
                   key={item.id}
-                  type="button"
-                  onClick={() => handleSelectTab(item.id)}
+                  href={href}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      handleSelectTab(item.id);
+                    }
+                  }}
                   className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
                     isActive
                       ? 'bg-indigo-50 text-indigo-700 font-semibold'
@@ -175,7 +196,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }`}
                   />
                   <span className="truncate">{item.label}</span>
-                </button>
+                </a>
               );
             })}
           </nav>

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Employee, AttendanceRecord, Department, CompanySettings, AdminAccount, IntegrationConfig } from './types';
 import {
   getEmployees,
@@ -59,10 +59,25 @@ import { AuthScreen } from './components/AuthScreen';
 import { ToastContainer, ToastMessage } from './components/Toast';
 import { INITIAL_SETTINGS, getDateString } from './data/initialData';
 import { buildEmployeesCsvContent, getDailyAttendanceEmployees } from './utils/attendanceUtils';
+import {
+  AppTab,
+  TAB_ROUTE_PATHS,
+  buildRoutePath,
+  parsePathname,
+  getRouteTitle,
+} from './utils/routing';
 import { Loader2 } from 'lucide-react';
 
+function isValidAppTab(tab: string): tab is AppTab {
+  return tab in TAB_ROUTE_PATHS;
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const initialParsedRoute = parsePathname(
+    typeof window !== 'undefined' ? window.location.pathname : '/dashboard'
+  );
+
+  const [activeTab, setActiveTab] = useState<AppTab>(() => initialParsedRoute.tab);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
 
@@ -75,6 +90,9 @@ export default function App() {
       return false;
     }
   });
+  const pendingRedirectRef = useRef<{ tab: AppTab; employeeId?: string } | null>(
+    !initialParsedRoute.isLoginPath ? { tab: initialParsedRoute.tab, employeeId: initialParsedRoute.employeeId } : null
+  );
 
   // Integration & loading states
   const [integrationConfig, setIntegrationConfig] = useState<IntegrationConfig>(() => getIntegrationConfig());
@@ -94,7 +112,9 @@ export default function App() {
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [companySettings, setCompanySettings] = useState<CompanySettings>(INITIAL_SETTINGS);
-  const [selectedSheetEmployeeId, setSelectedSheetEmployeeId] = useState<string | null>(null);
+  const [selectedSheetEmployeeId, setSelectedSheetEmployeeId] = useState<string | null>(
+    () => initialParsedRoute.employeeId ?? null
+  );
 
   // Modal states
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
@@ -188,17 +208,128 @@ export default function App() {
     };
   }, [integrationConfig]);
 
+  const navigateToTab = useCallback(
+    (
+      nextTab: string,
+      options?: { employeeId?: string | null; replace?: boolean }
+    ) => {
+      const targetTab: AppTab = isValidAppTab(nextTab) ? nextTab : 'dashboard';
+      const nextEmployeeId =
+        options && 'employeeId' in options
+          ? (options.employeeId ?? null)
+          : targetTab === 'employee-sheets'
+            ? selectedSheetEmployeeId
+            : null;
+
+      setActiveTab(targetTab);
+      if (targetTab === 'employee-sheets') {
+        setSelectedSheetEmployeeId(nextEmployeeId);
+      }
+
+      if (typeof window !== 'undefined') {
+        const targetPath = buildRoutePath(targetTab, {
+          employeeId: targetTab === 'employee-sheets' ? nextEmployeeId : null,
+        });
+        if (window.location.pathname !== targetPath) {
+          const method = options?.replace ? 'replaceState' : 'pushState';
+          window.history[method](
+            { tab: targetTab, employeeId: nextEmployeeId },
+            '',
+            targetPath
+          );
+        }
+      }
+    },
+    [selectedSheetEmployeeId]
+  );
+
+  // Sync URL canonical path & handle browser Back/Forward navigation
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if (!isAuthenticated) {
+      if (window.location.pathname !== '/login') {
+        window.history.replaceState({ isLoginPath: true }, '', '/login');
+      }
+    } else {
+      const targetPath = buildRoutePath(activeTab, {
+        employeeId: activeTab === 'employee-sheets' ? selectedSheetEmployeeId : null,
+      });
+      if (window.location.pathname === '/' || window.location.pathname === '/login') {
+        window.history.replaceState(
+          { tab: activeTab, employeeId: selectedSheetEmployeeId },
+          '',
+          targetPath
+        );
+      } else if (parsePathname(window.location.pathname).needsCanonicalReplace) {
+        window.history.replaceState(
+          { tab: activeTab, employeeId: selectedSheetEmployeeId },
+          '',
+          targetPath
+        );
+      }
+    }
+
+    const handlePopState = () => {
+      if (!isAuthenticated) {
+        if (window.location.pathname !== '/login') {
+          window.history.replaceState({ isLoginPath: true }, '', '/login');
+        }
+        return;
+      }
+
+      const parsed = parsePathname(window.location.pathname);
+      if (parsed.isLoginPath) {
+        const fallbackPath = buildRoutePath('dashboard');
+        window.history.replaceState({ tab: 'dashboard', employeeId: null }, '', fallbackPath);
+        setActiveTab('dashboard');
+        setSelectedSheetEmployeeId(null);
+        return;
+      }
+
+      setActiveTab(parsed.tab);
+      setSelectedSheetEmployeeId(parsed.employeeId ?? null);
+      if (parsed.needsCanonicalReplace) {
+        const canonical = buildRoutePath(parsed.tab, { employeeId: parsed.employeeId ?? null });
+        window.history.replaceState(
+          { tab: parsed.tab, employeeId: parsed.employeeId ?? null },
+          '',
+          canonical
+        );
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isAuthenticated, activeTab, selectedSheetEmployeeId]);
+
+  // Keep browser tab title synchronized with the active route
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = getRouteTitle(activeTab, companySettings.companyName, isAuthenticated);
+    }
+  }, [activeTab, companySettings.companyName, isAuthenticated]);
+
   // Auth Handlers
   const handleAuthenticated = (account: AdminAccount) => {
+    const redirectTarget = pendingRedirectRef.current;
+    pendingRedirectRef.current = null;
     setIsAuthenticated(true);
-    setActiveTab('dashboard');
+    const targetTab = redirectTarget?.tab || 'dashboard';
+    const targetEmpId = redirectTarget?.employeeId ?? null;
+    navigateToTab(targetTab, { employeeId: targetEmpId, replace: true });
     showToast(`Welcome back, ${account.name}!`, 'success');
   };
 
   const handleLogout = () => {
     clearAdminSession();
+    pendingRedirectRef.current = null;
     setIsAuthenticated(false);
     setActiveTab('dashboard');
+    setSelectedSheetEmployeeId(null);
+    if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+      window.history.pushState({ isLoginPath: true }, '', '/login');
+    }
     showToast('You have been logged out.', 'success');
   };
 
@@ -437,8 +568,7 @@ export default function App() {
   };
 
   const handleOpenEmployeeSheet = (emp: Employee) => {
-    setSelectedSheetEmployeeId(emp.id);
-    setActiveTab('employee-sheets');
+    navigateToTab('employee-sheets', { employeeId: emp.id });
   };
 
   const handleSyncAllEmployeeTabs = async () => {
@@ -552,7 +682,7 @@ export default function App() {
       {/* Left Sidebar Navigation & Mobile Drawer */}
       <Sidebar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={(tab) => navigateToTab(tab, { employeeId: null })}
         employeeCount={employees.length}
         attendanceEligibleCount={attendanceEligibleEmployees.length}
         todayPresentCount={todayPresentCount}
@@ -604,7 +734,7 @@ export default function App() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('employees')}
+                    onClick={() => navigateToTab('employees')}
                     className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer"
                   >
                     Open Employee Directory &rarr;
@@ -654,7 +784,7 @@ export default function App() {
               employees={employees}
               attendanceRecords={attendanceRecords}
               companySettings={companySettings}
-              setActiveTab={setActiveTab}
+              setActiveTab={(tab) => navigateToTab(tab)}
               onOpenAddEmployee={() => {
                 setEmployeeToEdit(null);
                 setIsAddModalOpen(true);
@@ -679,7 +809,7 @@ export default function App() {
               isSyncingSheets={isSyncingSheets}
               isGoogleSheetsSynced={isGoogleSheetsSynced}
               googleSheetsConfigured={isGoogleSheetsConfigured(integrationConfig)}
-              onNavigateToEmployees={() => setActiveTab('employees')}
+              onNavigateToEmployees={() => navigateToTab('employees')}
               showToast={showToast}
               adminName={adminAccount.name}
             />
@@ -692,14 +822,16 @@ export default function App() {
               attendanceRecords={attendanceRecords}
               companySettings={companySettings}
               selectedEmployeeId={selectedSheetEmployeeId}
-              onSelectEmployeeId={setSelectedSheetEmployeeId}
+              onSelectEmployeeId={(empId) =>
+                navigateToTab('employee-sheets', { employeeId: empId })
+              }
               globalSearchQuery={searchQuery}
               onSyncAllEmployeeTabs={handleSyncAllEmployeeTabs}
               onSyncSingleEmployeeTab={handleSyncSingleEmployeeTab}
               isSyncingTabs={isSyncingEmployeeTabs}
               googleSheetsConfigured={isGoogleSheetsConfigured(integrationConfig)}
-              onNavigateToEmployees={() => setActiveTab('employees')}
-              onNavigateToSettings={() => setActiveTab('settings')}
+              onNavigateToEmployees={() => navigateToTab('employees')}
+              onNavigateToSettings={() => navigateToTab('settings')}
               showToast={showToast}
               adminName={adminAccount.name}
             />
