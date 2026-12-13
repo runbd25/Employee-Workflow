@@ -58,7 +58,7 @@ import { NotificationModal, buildTodayNotifications } from './components/Notific
 import { AuthScreen } from './components/AuthScreen';
 import { ToastContainer, ToastMessage } from './components/Toast';
 import { INITIAL_SETTINGS, getDateString } from './data/initialData';
-import { buildEmployeesCsvContent } from './utils/attendanceUtils';
+import { buildEmployeesCsvContent, getDailyAttendanceEmployees } from './utils/attendanceUtils';
 import { Loader2 } from 'lucide-react';
 
 export default function App() {
@@ -537,8 +537,13 @@ export default function App() {
 
   // Today present count for sidebar badge & dynamic notification count
   const todayStr = getDateString(0);
+  const attendanceEligibleEmployees = getDailyAttendanceEmployees(employees);
+  const eligibleEmployeeIds = new Set(attendanceEligibleEmployees.map((e) => e.id));
   const todayPresentCount = attendanceRecords.filter(
-    (r) => r.date === todayStr && (r.status === 'Present' || r.status === 'Late')
+    (r) =>
+      r.date === todayStr &&
+      eligibleEmployeeIds.has(r.employeeId) &&
+      (r.status === 'Present' || r.status === 'Late')
   ).length;
   const unreadNotificationsCount = buildTodayNotifications(employees, attendanceRecords, companySettings).length;
 
@@ -549,6 +554,7 @@ export default function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         employeeCount={employees.length}
+        attendanceEligibleCount={attendanceEligibleEmployees.length}
         todayPresentCount={todayPresentCount}
         companyName={companySettings.companyName}
         adminName={adminAccount.name}

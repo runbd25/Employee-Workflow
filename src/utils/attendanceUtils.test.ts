@@ -18,6 +18,7 @@ import {
   buildEmployeeSheetTabName,
   buildEmployeeAttendanceSheet,
   buildSingleEmployeeSheetCsvContent,
+  getDailyAttendanceEmployees,
 } from './attendanceUtils';
 import { AttendanceRecord, Employee } from '../types';
 
@@ -463,5 +464,70 @@ test('buildEmployeeAttendanceSheet and buildSingleEmployeeSheetCsvContent comput
   assert.ok(csv.includes('Employee Attendance Sheet,"Ayesha Rahman"'));
   assert.ok(csv.includes('3,1,1,1,0,66.7%,18.1,0.5'));
   assert.ok(csv.includes('2026-12-01,Present,"9:55 AM","7:30 PM",9.6,0.5,"On time"'));
+});
+
+test('Inactive employees are excluded from daily attendance lists, counts, bulk actions, and reports', () => {
+  const mixedTeam: Employee[] = [
+    ...sampleTeam.slice(0, 2),
+    {
+      ...sampleTeam[2],
+      status: 'Inactive',
+    },
+    {
+      ...sampleTeam[3],
+      status: 'On Leave',
+    },
+  ];
+
+  const eligible = getDailyAttendanceEmployees(mixedTeam);
+  assert.deepEqual(
+    eligible.map((e) => e.id),
+    ['emp-1', 'emp-2', 'emp-4']
+  );
+
+  const dailyMap = {
+    'emp-1': { status: 'Present' as const, checkInTime: '09:50', checkOutTime: '' },
+    'emp-3': { status: 'Present' as const, checkInTime: '09:50', checkOutTime: '' },
+  };
+
+  const counts = computeAttendanceStatusCounts(mixedTeam, dailyMap);
+  assert.equal(counts.total, 3);
+  assert.equal(counts.present, 1);
+  assert.equal(counts.unmarked, 2);
+
+  const filtered = filterAttendanceEmployees(mixedTeam, dailyMap, { status: 'All' });
+  assert.deepEqual(
+    filtered.map((e) => e.id),
+    ['emp-1', 'emp-2', 'emp-4']
+  );
+
+  const checkOutCandidates = getActiveCheckOutCandidates(mixedTeam, dailyMap);
+  assert.deepEqual(
+    checkOutCandidates.map((e) => e.id),
+    ['emp-1']
+  );
+
+  const bulkAbsent = buildBulkAttendanceUpdate({
+    employees: mixedTeam,
+    dailyMap,
+    selectedIds: [],
+    action: 'mark_unmarked_absent',
+    selectedDate: '2026-12-12',
+    workStartTime: '10:00',
+    workEndTime: '19:00',
+    lateGraceMinutes: 0,
+    nowTime: '18:00',
+  });
+  assert.deepEqual(
+    bulkAbsent.affectedRecords.map((r) => r.employeeId),
+    ['emp-2', 'emp-4']
+  );
+
+  const report = buildDailyReportData(mixedTeam, dailyMap, '10:00', '19:00');
+  assert.equal(report.totalStaff, 3);
+  assert.equal(
+    report.rows.some((r) => r.employeeId === 'emp-3'),
+    false
+  );
 });
 

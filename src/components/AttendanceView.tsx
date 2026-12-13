@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Employee, AttendanceRecord, AttendanceStatus, Department, CompanySettings } from '../types';
 import {
   Calendar,
@@ -37,6 +37,7 @@ import {
   BulkAttendanceActionType,
   applyQuickNotePreset,
   getRowAttendanceStatus,
+  getDailyAttendanceEmployees,
 } from '../utils/attendanceUtils';
 import {
   generateDailyReportPngBlob,
@@ -132,6 +133,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     blob: Blob;
   } | null>(null);
 
+  const attendanceEmployees = useMemo(
+    () => getDailyAttendanceEmployees(employees),
+    [employees]
+  );
+  const inactiveEmployeesCount = employees.length - attendanceEmployees.length;
+
   const { workStartTime, workEndTime, lateGraceMinutes = 0 } = companySettings;
   const defaultMetrics = calculateShiftMetrics(workStartTime, workEndTime, workStartTime, workEndTime);
 
@@ -173,7 +180,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
 
     setDailyMap((prev) => {
       const map: Record<string, Partial<AttendanceRecord>> = {};
-      employees.forEach((emp) => {
+      attendanceEmployees.forEach((emp) => {
         if (!dateChanged && dirtyIdsRef.current.has(emp.id) && prev[emp.id]) {
           map[emp.id] = prev[emp.id];
           return;
@@ -213,15 +220,15 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   }, [
     selectedDate,
     attendanceRecords,
-    employees,
+    attendanceEmployees,
     workStartTime,
     workEndTime,
   ]);
 
-  // Clear stale selections if selectedDate or employee list changes
+  // Clear stale selections if selectedDate or active employee list changes
   useEffect(() => {
-    setSelectedIds((prev) => prev.filter((id) => employees.some((e) => e.id === id)));
-  }, [employees]);
+    setSelectedIds((prev) => prev.filter((id) => attendanceEmployees.some((e) => e.id === id)));
+  }, [attendanceEmployees]);
 
   useEffect(() => {
     setSelectedIds([]);
@@ -520,7 +527,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
 
   const executeBulkAction = async (action: BulkAttendanceActionType) => {
     const { nextMap, affectedRecords } = buildBulkAttendanceUpdate({
-      employees,
+      employees: attendanceEmployees,
       dailyMap,
       selectedIds,
       action,
@@ -586,8 +593,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   });
 
   const handleSaveAll = async () => {
-    if (employees.length === 0) {
-      showToast('Add employees before saving daily attendance.', 'error');
+    if (attendanceEmployees.length === 0) {
+      showToast('No active employees available for daily attendance.', 'error');
       return;
     }
     if (dirtyRecordsToSave.length === 0) {
@@ -607,8 +614,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   );
 
   const handleManualGoogleSync = async () => {
-    if (employees.length === 0) {
-      showToast('Add employees before syncing attendance to Google Sheets.', 'error');
+    if (attendanceEmployees.length === 0) {
+      showToast('No active employees available to sync to Google Sheets.', 'error');
       return;
     }
     if (!onSyncToGoogleSheets) return;
@@ -620,11 +627,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   };
 
   const markAllPresent = () => {
-    if (employees.length === 0) return;
+    if (attendanceEmployees.length === 0) return;
     const updated = { ...dailyMap };
     const status = evaluateCheckInStatus(workStartTime, workStartTime, lateGraceMinutes);
     const touchedIds: string[] = [];
-    employees.forEach((emp) => {
+    attendanceEmployees.forEach((emp) => {
       if (emp.status === 'Active') {
         touchedIds.push(emp.id);
         updated[emp.id] = {
@@ -646,13 +653,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   };
 
   const effectiveSearch = (searchQuery || globalSearchQuery).trim();
-  const statusCounts = computeAttendanceStatusCounts(employees, dailyMap);
-  const filteredEmployees = filterAttendanceEmployees(employees, dailyMap, {
+  const statusCounts = computeAttendanceStatusCounts(attendanceEmployees, dailyMap);
+  const filteredEmployees = filterAttendanceEmployees(attendanceEmployees, dailyMap, {
     searchQuery: effectiveSearch,
     department: filterDept,
     status: filterStatus,
   });
-  const activeCheckOutCandidates = getActiveCheckOutCandidates(employees, dailyMap);
+  const activeCheckOutCandidates = getActiveCheckOutCandidates(attendanceEmployees, dailyMap);
 
   const filteredIds = filteredEmployees.map((e) => e.id);
   const selectedFilteredCount = filteredIds.filter((id) => selectedIds.includes(id)).length;
@@ -718,7 +725,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     },
   ];
 
-  const printReportSummary = buildDailyReportData(employees, dailyMap, workStartTime, workEndTime);
+  const printReportSummary = buildDailyReportData(
+    attendanceEmployees,
+    dailyMap,
+    workStartTime,
+    workEndTime
+  );
 
   const handlePrintDailyReport = () => {
     setPrintedAt(formatPrintTimestamp(new Date()));
@@ -741,8 +753,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   };
 
   const handleDownloadReportImage = async () => {
-    if (employees.length === 0) {
-      showToast('Add employees before downloading a daily report image.', 'error');
+    if (attendanceEmployees.length === 0) {
+      showToast('No active employees available for daily report image.', 'error');
       return;
     }
     setIsExportingImage('download');
@@ -761,8 +773,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   };
 
   const handleCopyReportImage = async () => {
-    if (employees.length === 0) {
-      showToast('Add employees before copying a daily report image.', 'error');
+    if (attendanceEmployees.length === 0) {
+      showToast('No active employees available for daily report image.', 'error');
       return;
     }
     setIsExportingImage('copy');
@@ -840,7 +852,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               <button
                 type="button"
                 onClick={markAllPresent}
-                disabled={employees.length === 0}
+                disabled={attendanceEmployees.length === 0}
                 className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
                 Mark All Present
@@ -850,7 +862,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 type="button"
                 onClick={handleManualGoogleSync}
                 disabled={
-                  employees.length === 0 ||
+                  attendanceEmployees.length === 0 ||
                   isSyncingSheets ||
                   allRecordsForDate.length === 0 ||
                   unsyncedSheetRecords.length === 0
@@ -889,7 +901,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleDownloadReportImage()}
-                disabled={employees.length === 0 || isExportingImage !== null}
+                disabled={attendanceEmployees.length === 0 || isExportingImage !== null}
                 title="Download Daily Office Attendance Report as PNG Image"
                 className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
@@ -904,7 +916,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyReportImage()}
-                disabled={employees.length === 0 || isExportingImage !== null}
+                disabled={attendanceEmployees.length === 0 || isExportingImage !== null}
                 title="Copy Daily Office Attendance Report PNG Image to Clipboard"
                 className={`h-9 px-3 rounded-lg border text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
                   imageCopiedJustNow
@@ -1020,7 +1032,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               <button
                 type="button"
                 onClick={handleSaveAll}
-                disabled={employees.length === 0 || isSaving || dirtyRecordsToSave.length === 0}
+                disabled={attendanceEmployees.length === 0 || isSaving || dirtyRecordsToSave.length === 0}
                 className="h-9 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 rounded-lg text-xs sm:text-sm font-medium transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
               >
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
@@ -1139,14 +1151,19 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         )}
 
         {/* Empty State or Attendance Views */}
-        {employees.length === 0 ? (
+        {attendanceEmployees.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200/80 p-10 sm:p-14 text-center space-y-3">
             <Users className="w-8 h-8 text-slate-400 mx-auto" />
             <div className="max-w-md mx-auto space-y-1">
-              <h4 className="text-base font-semibold text-slate-900">No employees added yet</h4>
+              <h4 className="text-base font-semibold text-slate-900">
+                {employees.length === 0
+                  ? 'No employees added yet'
+                  : 'No active employees in Daily Attendance'}
+              </h4>
               <p className="text-xs sm:text-sm text-slate-500">
-                Add employees first to track daily attendance for the {formatTime12Hour(workStartTime)}{' '}
-                – {formatTime12Hour(workEndTime)} shift.
+                {employees.length === 0
+                  ? `Add employees first to track daily attendance for the ${formatTime12Hour(workStartTime)} – ${formatTime12Hour(workEndTime)} shift.`
+                  : `All ${employees.length} employee(s) are currently set to Inactive and excluded from daily attendance. Change an employee's status to Active in Employee List to track attendance.`}
               </p>
             </div>
             {onNavigateToEmployees && (
@@ -1474,7 +1491,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
 
               <div className="bg-white rounded-xl border border-slate-200/80 p-4 flex flex-col gap-3">
                 <p className="text-xs text-slate-500 tabular-nums text-center">
-                  Showing {filteredEmployees.length} of {employees.length} employees for {selectedDate}
+                  Showing {filteredEmployees.length} of {attendanceEmployees.length} active employees for {selectedDate}
+                  {inactiveEmployeesCount > 0 ? ` · ${inactiveEmployeesCount} inactive excluded` : ''}
                 </p>
                 <button
                   type="button"
@@ -1875,8 +1893,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
 
               <div className="px-5 py-4 bg-slate-50/60 border-t border-slate-200/80 flex items-center justify-between">
                 <p className="text-xs text-slate-500 tabular-nums">
-                  Showing {filteredEmployees.length} of {employees.length} employees for{' '}
+                  Showing {filteredEmployees.length} of {attendanceEmployees.length} active employees for{' '}
                   {selectedDate}
+                  {inactiveEmployeesCount > 0 ? ` · ${inactiveEmployeesCount} inactive excluded` : ''}
                 </p>
                 <button
                   type="button"

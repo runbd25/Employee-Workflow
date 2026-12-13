@@ -26,7 +26,10 @@ export function buildTodayNotifications(
   companySettings: CompanySettings
 ): NotificationItem[] {
   const todayStr = getDateString(0);
-  const todayRecords = attendanceRecords.filter((r) => r.date === todayStr);
+  const eligibleIds = new Set(employees.filter((e) => e.status !== 'Inactive').map((e) => e.id));
+  const todayRecords = attendanceRecords.filter(
+    (r) => r.date === todayStr && eligibleIds.has(r.employeeId)
+  );
   if (employees.length === 0 || todayRecords.length === 0) {
     return [];
   }

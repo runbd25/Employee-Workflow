@@ -110,6 +110,13 @@ export interface PrintableAttendanceSummary {
 }
 
 /**
+ * Returns only employees eligible for Daily Attendance tracking (excludes 'Inactive' status).
+ */
+export function getDailyAttendanceEmployees(employees: Employee[]): Employee[] {
+  return employees.filter((emp) => emp.status !== 'Inactive');
+}
+
+/**
  * Builds deterministic rows and summary counts for the 1-page printable Daily Office Attendance Report.
  */
 export function buildDailyReportData(
@@ -118,12 +125,13 @@ export function buildDailyReportData(
   workStartTime: string = '10:00',
   workEndTime: string = '19:00'
 ): PrintableAttendanceSummary {
+  const eligibleEmployees = getDailyAttendanceEmployees(employees);
   let presentCount = 0;
   let lateCount = 0;
   let absentCount = 0;
   let leaveCount = 0;
 
-  const rows: PrintableAttendanceRow[] = employees.map((emp, idx) => {
+  const rows: PrintableAttendanceRow[] = eligibleEmployees.map((emp, idx) => {
     const rec = dailyMap[emp.id];
     const status: AttendanceStatus =
       rec?.status || (emp.status === 'On Leave' ? 'Leave' : 'Present');
@@ -163,7 +171,7 @@ export function buildDailyReportData(
   });
 
   return {
-    totalStaff: employees.length,
+    totalStaff: eligibleEmployees.length,
     presentCount,
     lateCount,
     absentCount,
@@ -241,13 +249,14 @@ export function computeAttendanceStatusCounts(
   employees: Employee[],
   dailyMap: Record<string, Partial<AttendanceRecord>>
 ): AttendanceStatusCounts {
+  const eligibleEmployees = getDailyAttendanceEmployees(employees);
   let present = 0;
   let late = 0;
   let absent = 0;
   let leave = 0;
   let unmarked = 0;
 
-  employees.forEach((emp) => {
+  eligibleEmployees.forEach((emp) => {
     const status = getRowAttendanceStatus(dailyMap, emp.id);
     if (status === 'Present') present += 1;
     else if (status === 'Late') late += 1;
@@ -257,7 +266,7 @@ export function computeAttendanceStatusCounts(
   });
 
   return {
-    total: employees.length,
+    total: eligibleEmployees.length,
     present,
     late,
     absent,
@@ -279,7 +288,7 @@ export function filterAttendanceEmployees(
   const department = filters.department || 'All';
   const statusFilter = filters.status || 'All';
 
-  return employees.filter((emp) => {
+  return getDailyAttendanceEmployees(employees).filter((emp) => {
     const matchesSearch =
       !query ||
       emp.name.toLowerCase().includes(query) ||
@@ -298,7 +307,7 @@ export function getActiveCheckOutCandidates(
   employees: Employee[],
   dailyMap: Record<string, Partial<AttendanceRecord>>
 ): Employee[] {
-  return employees.filter((emp) => {
+  return getDailyAttendanceEmployees(employees).filter((emp) => {
     const rec = dailyMap[emp.id];
     if (!rec) return false;
     const isPresentOrLate = rec.status === 'Present' || rec.status === 'Late';
@@ -342,6 +351,7 @@ export function buildBulkAttendanceUpdate(params: {
     nowTime,
   } = params;
 
+  const eligibleEmployees = getDailyAttendanceEmployees(employees);
   const selectedSet = new Set(selectedIds);
   const nextMap: Record<string, Partial<AttendanceRecord>> = { ...dailyMap };
   const affectedRecords: AttendanceRecord[] = [];
@@ -364,7 +374,7 @@ export function buildBulkAttendanceUpdate(params: {
 
   if (action === 'present_shift') {
     const status = evaluateCheckInStatus(workStartTime, workStartTime, lateGraceMinutes);
-    employees.forEach((emp) => {
+    eligibleEmployees.forEach((emp) => {
       if (!selectedSet.has(emp.id)) return;
       const existing = nextMap[emp.id] || {};
       pushRecord(emp.id, {
@@ -381,7 +391,7 @@ export function buildBulkAttendanceUpdate(params: {
     });
   } else if (action === 'present_now') {
     const status = evaluateCheckInStatus(nowTime, workStartTime, lateGraceMinutes);
-    employees.forEach((emp) => {
+    eligibleEmployees.forEach((emp) => {
       if (!selectedSet.has(emp.id)) return;
       const existing = nextMap[emp.id] || {};
       pushRecord(emp.id, {
@@ -398,7 +408,7 @@ export function buildBulkAttendanceUpdate(params: {
     });
   } else if (action === 'absent' || action === 'leave') {
     const targetStatus: AttendanceStatus = action === 'absent' ? 'Absent' : 'Leave';
-    employees.forEach((emp) => {
+    eligibleEmployees.forEach((emp) => {
       if (!selectedSet.has(emp.id)) return;
       const existing = nextMap[emp.id] || {};
       pushRecord(emp.id, {
@@ -414,7 +424,7 @@ export function buildBulkAttendanceUpdate(params: {
       });
     });
   } else if (action === 'mark_unmarked_absent') {
-    employees.forEach((emp) => {
+    eligibleEmployees.forEach((emp) => {
       if (getRowAttendanceStatus(nextMap, emp.id) !== 'Unmarked') return;
       pushRecord(emp.id, {
         employeeId: emp.id,
@@ -428,7 +438,7 @@ export function buildBulkAttendanceUpdate(params: {
       });
     });
   } else if (action === 'checkout_active') {
-    const activeCandidates = getActiveCheckOutCandidates(employees, nextMap);
+    const activeCandidates = getActiveCheckOutCandidates(eligibleEmployees, nextMap);
     activeCandidates.forEach((emp) => {
       const existing = nextMap[emp.id] || {};
       const checkIn = existing.checkInTime || workStartTime;

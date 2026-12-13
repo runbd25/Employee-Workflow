@@ -35,7 +35,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   });
 
   const activeEmployees = employees.filter((e) => e.status === 'Active');
-  const todayRecords = attendanceRecords.filter((r) => r.date === today);
+  const nonInactiveIds = new Set(
+    employees.filter((e) => e.status !== 'Inactive').map((e) => e.id)
+  );
+  const todayRecords = attendanceRecords.filter(
+    (r) => r.date === today && nonInactiveIds.has(r.employeeId)
+  );
 
   const presentCount = todayRecords.filter((r) => r.status === 'Present').length;
   const lateCount = todayRecords.filter((r) => r.status === 'Late').length;

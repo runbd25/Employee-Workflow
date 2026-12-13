@@ -15,6 +15,7 @@ interface SidebarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   employeeCount: number;
+  attendanceEligibleCount?: number;
   todayPresentCount: number;
   companyName?: string;
   adminName?: string;
@@ -28,6 +29,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   setActiveTab,
   employeeCount,
+  attendanceEligibleCount,
   todayPresentCount,
   companyName = 'RunBD',
   adminName = 'RunBD Admin',
@@ -36,13 +38,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isMobileOpen,
   onCloseMobile,
 }) => {
+  const dailyTotal = attendanceEligibleCount ?? employeeCount;
   const mainNav = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     {
       id: 'attendance',
       label: 'Daily Attendance',
       icon: CalendarCheck,
-      badge: `${todayPresentCount}/${employeeCount}`,
+      badge: `${todayPresentCount}/${dailyTotal}`,
     },
     { id: 'employee-sheets', label: 'Employee Sheets', icon: FileSpreadsheet },
     { id: 'employees', label: 'Employee List', icon: Users, count: employeeCount },
