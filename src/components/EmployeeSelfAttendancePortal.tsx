@@ -178,14 +178,21 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
       {/* Compact Header */}
       <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="h-8 px-2.5 rounded-lg bg-indigo-50 border border-indigo-200/80 flex items-center justify-center shrink-0">
-            <span className="text-xs font-bold text-indigo-700 uppercase tracking-wider">
+          <div className="h-9 px-2 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0">
+            <img
+              src="/assets/aistudio/logo_24b51984.png"
+              alt={`${companySettings.companyName} logo`}
+              className="h-5 w-auto object-contain"
+            />
+          </div>
+          <div className="min-w-0 leading-tight">
+            <span className="text-sm sm:text-base font-semibold text-slate-900 tracking-tight block truncate">
               {companySettings.companyName}
             </span>
+            <span className="text-[11px] font-medium text-slate-500 block truncate">
+              Daily Check-In
+            </span>
           </div>
-          <span className="text-sm sm:text-base font-semibold text-slate-900 tracking-tight whitespace-nowrap truncate">
-            Daily Check-In
-          </span>
         </div>
 
         <div className="flex items-center gap-3 shrink-0">

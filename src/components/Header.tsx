@@ -44,6 +44,14 @@ export const Header: React.FC<HeaderProps> = ({
             <Menu className="w-4 h-4" />
           </button>
 
+          <div className="lg:hidden h-8 px-1.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0">
+            <img
+              src="/assets/aistudio/logo_24b51984.png"
+              alt={`${companyName} logo`}
+              className="h-5 w-auto object-contain"
+            />
+          </div>
+
           <div className="flex items-center gap-2 min-w-0">
             <span className="hidden sm:inline text-xs font-medium text-slate-400 whitespace-nowrap">
               {companyName}
