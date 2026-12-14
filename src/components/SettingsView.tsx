@@ -21,7 +21,14 @@ import {
   RotateCcw,
   ShieldCheck,
   LogOut,
+  UserCheck,
 } from 'lucide-react';
+import {
+  FIXED_OPERATOR_USERNAME,
+  FIXED_OPERATOR_PASSWORD,
+  DEFAULT_PUBLIC_PORTAL_ORIGIN,
+  normalizePublicPortalOrigin,
+} from '../services/auth';
 import { calculateShiftMetrics, formatTime12Hour } from '../utils/attendanceUtils';
 import {
   DEFAULT_SUPABASE_URL,
@@ -75,6 +82,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     integrationConfig.googleSheetsWebhookUrl
   );
   const [showAnonKey, setShowAnonKey] = useState<boolean>(false);
+  const [showOperatorPassword, setShowOperatorPassword] = useState<boolean>(false);
   const [isTestingConnection, setIsTestingConnection] = useState<boolean>(false);
   const [integrationStatus, setIntegrationStatus] = useState<{
     ok: boolean;
@@ -105,10 +113,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSaveCompany = (e: React.FormEvent) => {
     e.preventDefault();
-    onSaveSettings({
+    const normalizedPortalUrl = normalizePublicPortalOrigin(formData.publicPortalUrl);
+    const nextSettings: CompanySettings = {
       ...formData,
+      publicPortalUrl: normalizedPortalUrl,
       lateGraceMinutes: Math.max(0, Number(formData.lateGraceMinutes) || 0),
-    });
+    };
+    setFormData(nextSettings);
+    onSaveSettings(nextSettings);
     showToast('Company settings updated successfully!', 'success');
   };
 
@@ -508,6 +520,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               />
             </div>
 
+            <div className="space-y-1.5">
+              <label
+                htmlFor="public-portal-url"
+                className="text-xs font-semibold text-slate-600 block"
+              >
+                Public Domain URL (for Employee Check-In Links)
+              </label>
+              <div className="relative">
+                <Globe className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="public-portal-url"
+                  type="url"
+                  placeholder={DEFAULT_PUBLIC_PORTAL_ORIGIN}
+                  value={formData.publicPortalUrl ?? DEFAULT_PUBLIC_PORTAL_ORIGIN}
+                  onChange={(e) => setFormData({ ...formData, publicPortalUrl: e.target.value })}
+                  className="w-full h-9 bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white text-xs sm:text-sm font-mono text-slate-900 rounded-lg pl-8 pr-3 outline-none transition-colors"
+                />
+              </div>
+              <p className="text-[11px] text-slate-500">
+                All staff check-in links use this domain (default: {DEFAULT_PUBLIC_PORTAL_ORIGIN}/checkin/...)
+              </p>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <label
@@ -717,6 +752,79 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Clear Data</span>
             </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Attendance Taker Access Card (Admin-only view) */}
+      <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/80 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="flex items-start gap-3">
+            <UserCheck className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm sm:text-base font-semibold text-slate-900">
+                  Attendance Taker Access (Restricted Portal)
+                </h3>
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  Daily Attendance Only
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Share these credentials with your designated attendance employee. They can mark and
+                submit today&apos;s attendance and download or copy the daily report image, while
+                submitted entries are locked for Admin-only editing.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              void handleCopySnippet(
+                'Attendance Taker Credentials',
+                `Username: ${FIXED_OPERATOR_USERNAME}\nPassword: ${FIXED_OPERATOR_PASSWORD}`
+              )
+            }
+            className="h-9 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3.5 rounded-lg font-medium text-xs transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            <span>Copy Credentials</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200/80">
+            <p className="text-[11px] font-semibold text-slate-500">Username / Email</p>
+            <p className="text-xs sm:text-sm font-mono font-semibold text-slate-900 mt-1 select-all">
+              {FIXED_OPERATOR_USERNAME}
+            </p>
+          </div>
+
+          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold text-slate-500">Password</p>
+              <p className="text-xs sm:text-sm font-mono font-semibold text-slate-900 mt-1 tabular-nums">
+                {showOperatorPassword ? FIXED_OPERATOR_PASSWORD : '•••••••••'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowOperatorPassword((prev) => !prev)}
+              aria-label={
+                showOperatorPassword ? 'Hide attendance password' : 'Show attendance password'
+              }
+              className="w-8 h-8 rounded-lg hover:bg-white text-slate-500 hover:text-indigo-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              {showOperatorPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200/80">
+            <p className="text-[11px] font-semibold text-slate-500">Isolated Portal URL</p>
+            <p className="text-xs sm:text-sm font-mono font-medium text-indigo-700 mt-1">
+              /attendance-portal
+            </p>
           </div>
         </div>
       </div>

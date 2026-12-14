@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Employee, AttendanceRecord, Department, CompanySettings, AdminAccount, IntegrationConfig } from './types';
+import { Employee, AttendanceRecord, Department, CompanySettings, AdminAccount, IntegrationConfig, UserRole } from './types';
 import {
   getEmployees,
   saveEmployees,
@@ -18,8 +18,9 @@ import {
 } from './services/storage';
 import {
   FIXED_ADMIN_ACCOUNT,
-  isSessionRemembered,
+  getActiveSession,
   clearAdminSession,
+  authenticateEmployeeSelfByLink,
 } from './services/auth';
 import {
   getIntegrationConfig,
@@ -56,14 +57,29 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { SettingsView } from './components/SettingsView';
 import { NotificationModal, buildTodayNotifications } from './components/NotificationModal';
 import { AuthScreen } from './components/AuthScreen';
+import { OperatorAttendancePortal } from './components/OperatorAttendancePortal';
+import { EmployeeSelfAttendancePortal } from './components/EmployeeSelfAttendancePortal';
 import { ToastContainer, ToastMessage } from './components/Toast';
 import { INITIAL_SETTINGS, getDateString } from './data/initialData';
-import { buildEmployeesCsvContent, getDailyAttendanceEmployees } from './utils/attendanceUtils';
+import {
+  buildEmployeesCsvContent,
+  getDailyAttendanceEmployees,
+  sanitizeEmployeesForOperator,
+  filterOperatorSubmittableRecords,
+  sanitizeSingleEmployeeForSelf,
+  validateEmployeeSelfSubmission,
+} from './utils/attendanceUtils';
 import {
   AppTab,
   TAB_ROUTE_PATHS,
+  OPERATOR_PORTAL_PATH,
+  EMPLOYEE_SELF_PORTAL_PATH,
   buildRoutePath,
   parsePathname,
+  isOperatorPortalPathname,
+  isEmployeeSelfPortalPathname,
+  parseEmployeeSelfSlug,
+  resolveCanonicalPathForRole,
   getRouteTitle,
 } from './utils/routing';
 import { Loader2 } from 'lucide-react';
@@ -73,30 +89,56 @@ function isValidAppTab(tab: string): tab is AppTab {
 }
 
 export default function App() {
-  const initialParsedRoute = parsePathname(
-    typeof window !== 'undefined' ? window.location.pathname : '/dashboard'
-  );
+  const initialPathname =
+    typeof window !== 'undefined' ? window.location.pathname : '/dashboard';
+  const initialSearch =
+    typeof window !== 'undefined' ? window.location.search : '';
+  const initialSearchParams = new URLSearchParams(initialSearch);
+  const initialLinkEmpId =
+    initialSearchParams.get('emp')?.trim() || parseEmployeeSelfSlug(initialPathname) || '';
+  const initialLinkCode =
+    initialSearchParams.get('pin')?.trim() || initialSearchParams.get('code')?.trim() || '';
+  const initialParsedRoute = parsePathname(initialPathname);
+  const initialSession = (() => {
+    try {
+      return getActiveSession();
+    } catch {
+      return null;
+    }
+  })();
 
   const [activeTab, setActiveTab] = useState<AppTab>(() => initialParsedRoute.tab);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
 
   // Auth states (initialized synchronously so there is no dashboard flash)
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() =>
+    Boolean(initialSession?.authenticated)
+  );
+  const [sessionRole, setSessionRole] = useState<UserRole>(
+    () => initialSession?.role ?? 'admin'
+  );
+  const [sessionAccount, setSessionAccount] = useState<AdminAccount>(
+    () => initialSession?.account ?? FIXED_ADMIN_ACCOUNT
+  );
   const adminAccount: AdminAccount = FIXED_ADMIN_ACCOUNT;
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    try {
-      return isSessionRemembered();
-    } catch {
-      return false;
-    }
-  });
+  const pendingSelfLinkRef = useRef<{ empId: string; code: string } | null>(
+    isEmployeeSelfPortalPathname(initialPathname) && initialLinkEmpId && initialLinkCode
+      ? { empId: initialLinkEmpId, code: initialLinkCode }
+      : null
+  );
   const pendingRedirectRef = useRef<{ tab: AppTab; employeeId?: string } | null>(
-    !initialParsedRoute.isLoginPath ? { tab: initialParsedRoute.tab, employeeId: initialParsedRoute.employeeId } : null
+    !initialParsedRoute.isLoginPath &&
+      !isOperatorPortalPathname(initialPathname) &&
+      !isEmployeeSelfPortalPathname(initialPathname)
+      ? { tab: initialParsedRoute.tab, employeeId: initialParsedRoute.employeeId }
+      : null
   );
 
   // Integration & loading states
   const [integrationConfig, setIntegrationConfig] = useState<IntegrationConfig>(() => getIntegrationConfig());
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
+  const [isEmployeesReady, setIsEmployeesReady] = useState<boolean>(false);
   const [isSavingAttendance, setIsSavingAttendance] = useState<boolean>(false);
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
   const [isSyncingEmployeeTabs, setIsSyncingEmployeeTabs] = useState<boolean>(false);
@@ -176,10 +218,12 @@ export default function App() {
         }
       } finally {
         setIsLoadingData(false);
+        setIsEmployeesReady(true);
       }
     } else {
       setEmployees(getEmployees());
       setAttendanceRecords(getAttendanceRecords());
+      setIsEmployeesReady(true);
     }
   }, [showToast]);
 
@@ -187,6 +231,47 @@ export default function App() {
   useEffect(() => {
     void loadWorkspaceData(integrationConfig);
   }, [integrationConfig, loadWorkspaceData]);
+
+  // Process direct Employee Self Check-In link (/my-attendance?emp=...&code=...) once employees are loaded
+  useEffect(() => {
+    if (!isEmployeesReady || !pendingSelfLinkRef.current) return;
+    const { empId, code } = pendingSelfLinkRef.current;
+    pendingSelfLinkRef.current = null;
+
+    const result = authenticateEmployeeSelfByLink(empId, code, employees);
+    if (result.success && result.account) {
+      setIsAuthenticated(true);
+      setSessionRole('employee_self');
+      setSessionAccount(result.account);
+      if (typeof window !== 'undefined' && window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH) {
+        window.history.replaceState({ isEmployeeSelfPortal: true }, '', EMPLOYEE_SELF_PORTAL_PATH);
+      }
+      showToast(`Signed in as ${result.account.name}.`, 'success');
+    } else {
+      if (!isAuthenticated && typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        window.history.replaceState({ isLoginPath: true }, '', '/login');
+      }
+      showToast(result.error || 'Invalid employee check-in link.', 'error');
+    }
+  }, [isEmployeesReady, employees, isAuthenticated, showToast]);
+
+  // Cross-tab localStorage live sync (updates Admin counts immediately when an employee checks in on another tab)
+  useEffect(() => {
+    if (typeof window === 'undefined' || isSupabaseConfigured(integrationConfig)) return;
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === 'workforce_attendance_v2') {
+        setAttendanceRecords(getAttendanceRecords());
+      } else if (event.key === 'workforce_employees_v2') {
+        setEmployees(getEmployees());
+      } else if (event.key === 'workforce_settings_v2') {
+        setCompanySettings(getCompanySettings());
+      } else if (event.key === 'workforce_departments_v2') {
+        setDepartments(getDepartments());
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, [integrationConfig]);
 
   // Real-time Supabase subscriptions for employees and attendance
   useEffect(() => {
@@ -243,25 +328,36 @@ export default function App() {
     [selectedSheetEmployeeId]
   );
 
-  // Sync URL canonical path & handle browser Back/Forward navigation
+  // Sync URL canonical path & handle browser Back/Forward navigation with strict role isolation
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
     if (!isAuthenticated) {
-      if (window.location.pathname !== '/login') {
+      const keepSharedCheckin = window.location.pathname === EMPLOYEE_SELF_PORTAL_PATH;
+      if (!pendingSelfLinkRef.current && !keepSharedCheckin && window.location.pathname !== '/login') {
         window.history.replaceState({ isLoginPath: true }, '', '/login');
+      }
+    } else if (sessionRole === 'attendance_operator') {
+      if (window.location.pathname !== OPERATOR_PORTAL_PATH) {
+        window.history.replaceState({ isOperatorPortal: true }, '', OPERATOR_PORTAL_PATH);
+      }
+    } else if (sessionRole === 'employee_self') {
+      if (!pendingSelfLinkRef.current && window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH) {
+        window.history.replaceState({ isEmployeeSelfPortal: true }, '', EMPLOYEE_SELF_PORTAL_PATH);
       }
     } else {
       const targetPath = buildRoutePath(activeTab, {
         employeeId: activeTab === 'employee-sheets' ? selectedSheetEmployeeId : null,
       });
-      if (window.location.pathname === '/' || window.location.pathname === '/login') {
-        window.history.replaceState(
-          { tab: activeTab, employeeId: selectedSheetEmployeeId },
-          '',
-          targetPath
-        );
-      } else if (parsePathname(window.location.pathname).needsCanonicalReplace) {
+      const resolved = resolveCanonicalPathForRole(window.location.pathname, true, 'admin');
+      if (
+        !pendingSelfLinkRef.current &&
+        (window.location.pathname === '/' ||
+          window.location.pathname === '/login' ||
+          isOperatorPortalPathname(window.location.pathname) ||
+          isEmployeeSelfPortalPathname(window.location.pathname) ||
+          resolved.needsReplace)
+      ) {
         window.history.replaceState(
           { tab: activeTab, employeeId: selectedSheetEmployeeId },
           '',
@@ -272,49 +368,86 @@ export default function App() {
 
     const handlePopState = () => {
       if (!isAuthenticated) {
-        if (window.location.pathname !== '/login') {
+        if (
+          window.location.pathname !== '/login' &&
+          window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH
+        ) {
           window.history.replaceState({ isLoginPath: true }, '', '/login');
         }
         return;
       }
 
-      const parsed = parsePathname(window.location.pathname);
-      if (parsed.isLoginPath) {
-        const fallbackPath = buildRoutePath('dashboard');
-        window.history.replaceState({ tab: 'dashboard', employeeId: null }, '', fallbackPath);
-        setActiveTab('dashboard');
-        setSelectedSheetEmployeeId(null);
+      if (sessionRole === 'attendance_operator') {
+        if (window.location.pathname !== OPERATOR_PORTAL_PATH) {
+          window.history.replaceState({ isOperatorPortal: true }, '', OPERATOR_PORTAL_PATH);
+        }
         return;
       }
 
-      setActiveTab(parsed.tab);
-      setSelectedSheetEmployeeId(parsed.employeeId ?? null);
-      if (parsed.needsCanonicalReplace) {
-        const canonical = buildRoutePath(parsed.tab, { employeeId: parsed.employeeId ?? null });
+      if (sessionRole === 'employee_self') {
+        if (window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH) {
+          window.history.replaceState({ isEmployeeSelfPortal: true }, '', EMPLOYEE_SELF_PORTAL_PATH);
+        }
+        return;
+      }
+
+      const resolved = resolveCanonicalPathForRole(window.location.pathname, true, 'admin');
+      setActiveTab(resolved.tab);
+      setSelectedSheetEmployeeId(resolved.employeeId ?? null);
+      if (resolved.needsReplace) {
         window.history.replaceState(
-          { tab: parsed.tab, employeeId: parsed.employeeId ?? null },
+          { tab: resolved.tab, employeeId: resolved.employeeId ?? null },
           '',
-          canonical
+          resolved.path
         );
       }
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [isAuthenticated, activeTab, selectedSheetEmployeeId]);
+  }, [isAuthenticated, sessionRole, activeTab, selectedSheetEmployeeId]);
 
-  // Keep browser tab title synchronized with the active route
+  // Keep browser tab title synchronized with the active route and role
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.title = getRouteTitle(activeTab, companySettings.companyName, isAuthenticated);
+      document.title = getRouteTitle(
+        activeTab,
+        companySettings.companyName,
+        isAuthenticated,
+        sessionRole
+      );
     }
-  }, [activeTab, companySettings.companyName, isAuthenticated]);
+  }, [activeTab, companySettings.companyName, isAuthenticated, sessionRole]);
 
   // Auth Handlers
-  const handleAuthenticated = (account: AdminAccount) => {
+  const handleAuthenticated = (account: AdminAccount, role: UserRole) => {
     const redirectTarget = pendingRedirectRef.current;
     pendingRedirectRef.current = null;
+    pendingSelfLinkRef.current = null;
     setIsAuthenticated(true);
+    setSessionRole(role);
+    setSessionAccount(account);
+
+    if (role === 'attendance_operator') {
+      setActiveTab('attendance');
+      setSelectedSheetEmployeeId(null);
+      if (typeof window !== 'undefined' && window.location.pathname !== OPERATOR_PORTAL_PATH) {
+        window.history.replaceState({ isOperatorPortal: true }, '', OPERATOR_PORTAL_PATH);
+      }
+      showToast(`Signed in as ${account.name}.`, 'success');
+      return;
+    }
+
+    if (role === 'employee_self') {
+      setActiveTab('attendance');
+      setSelectedSheetEmployeeId(null);
+      if (typeof window !== 'undefined' && window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH) {
+        window.history.replaceState({ isEmployeeSelfPortal: true }, '', EMPLOYEE_SELF_PORTAL_PATH);
+      }
+      showToast(`Signed in as ${account.name}.`, 'success');
+      return;
+    }
+
     const targetTab = redirectTarget?.tab || 'dashboard';
     const targetEmpId = redirectTarget?.employeeId ?? null;
     navigateToTab(targetTab, { employeeId: targetEmpId, replace: true });
@@ -325,6 +458,8 @@ export default function App() {
     clearAdminSession();
     pendingRedirectRef.current = null;
     setIsAuthenticated(false);
+    setSessionRole('admin');
+    setSessionAccount(FIXED_ADMIN_ACCOUNT);
     setActiveTab('dashboard');
     setSelectedSheetEmployeeId(null);
     if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
@@ -422,19 +557,36 @@ export default function App() {
   };
 
   const handleSaveAttendance = async (dateRecords: AttendanceRecord[], selectedDate: string) => {
+    const todayStr = getDateString(0);
+    const recordsToSave =
+      sessionRole === 'attendance_operator'
+        ? filterOperatorSubmittableRecords(dateRecords, attendanceRecords, todayStr)
+        : dateRecords;
+
+    if (sessionRole === 'attendance_operator' && recordsToSave.length === 0) {
+      showToast('Saved attendance entries are locked and can only be edited by Admin.', 'error');
+      return;
+    }
+
+    const effectiveDate = sessionRole === 'attendance_operator' ? todayStr : selectedDate;
     const usingSupabase = isSupabaseConfigured(integrationConfig);
     setIsSavingAttendance(true);
     try {
       const savedRows = usingSupabase
-        ? await upsertAttendanceInSupabase(dateRecords, employees)
-        : dateRecords;
+        ? await upsertAttendanceInSupabase(recordsToSave, employees)
+        : recordsToSave;
 
       const merged = mergeAttendanceRecords(attendanceRecords, savedRows);
       setAttendanceRecords(merged);
       if (!usingSupabase) {
         saveAttendanceRecords(merged);
       }
-      showToast(`Attendance saved for ${selectedDate}!`, 'success');
+      showToast(
+        sessionRole === 'attendance_operator'
+          ? `Daily attendance submitted for ${effectiveDate}!`
+          : `Attendance saved for ${effectiveDate}!`,
+        'success'
+      );
 
       // Sync ONLY unsynced records once per (employee_id, date) — never push duplicates on re-save
       if (isGoogleSheetsConfigured(integrationConfig)) {
@@ -447,8 +599,10 @@ export default function App() {
                 setIsGoogleSheetsSynced(true);
                 setIntegrationConfig(getIntegrationConfig());
                 setSheetsSyncedLedger(getSyncedAttendanceLedger());
-                showToast(`Synced ${res.syncedCount} new record(s) to Google Sheets!`, 'success');
-              } else if (res.error) {
+                if (sessionRole !== 'attendance_operator') {
+                  showToast(`Synced ${res.syncedCount} new record(s) to Google Sheets!`, 'success');
+                }
+              } else if (res.error && sessionRole !== 'attendance_operator') {
                 showToast(`Google Sheets sync failed: ${res.error}`, 'error');
               }
             })
@@ -466,13 +620,33 @@ export default function App() {
   };
 
   const handleSaveSingleAttendance = async (record: AttendanceRecord, actionMessage?: string) => {
-    const usingSupabase = isSupabaseConfigured(integrationConfig);
-    const empName = employees.find((e) => e.id === record.employeeId)?.name || 'Employee';
+    const todayStr = getDateString(0);
+    let recordToSave: AttendanceRecord | null = record;
 
+    if (sessionRole === 'attendance_operator') {
+      const allowedList = filterOperatorSubmittableRecords([record], attendanceRecords, todayStr);
+      if (allowedList.length === 0) {
+        showToast('Submitted entries are locked and can only be edited by Admin.', 'error');
+        return;
+      }
+      recordToSave = allowedList[0];
+    } else if (sessionRole === 'employee_self') {
+      const selfId = sessionAccount.employeeId || '';
+      recordToSave = validateEmployeeSelfSubmission(record, attendanceRecords, selfId, todayStr);
+      if (!recordToSave) {
+        showToast('Attendance submission is locked or invalid for today.', 'error');
+        return;
+      }
+    }
+
+    const usingSupabase = isSupabaseConfigured(integrationConfig);
+    const empName = employees.find((e) => e.id === recordToSave.employeeId)?.name || 'Employee';
+
+    setIsSavingAttendance(true);
     try {
       const savedRows = usingSupabase
-        ? await upsertAttendanceInSupabase([record], employees)
-        : [record];
+        ? await upsertAttendanceInSupabase([recordToSave], employees)
+        : [recordToSave];
 
       const merged = mergeAttendanceRecords(attendanceRecords, savedRows);
       setAttendanceRecords(merged);
@@ -480,12 +654,27 @@ export default function App() {
         saveAttendanceRecords(merged);
       }
       showToast(actionMessage || `Saved attendance for ${empName}.`, 'success');
+
+      if (isGoogleSheetsConfigured(integrationConfig)) {
+        const { unsynced } = filterUnsyncedAttendanceRecords(savedRows);
+        if (unsynced.length > 0) {
+          void syncAttendanceBatchToGoogleSheets(unsynced, employees, integrationConfig).then((res) => {
+            if (res.syncedCount > 0) {
+              setIsGoogleSheetsSynced(true);
+              setIntegrationConfig(getIntegrationConfig());
+              setSheetsSyncedLedger(getSyncedAttendanceLedger());
+            }
+          });
+        }
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Failed to save attendance record.',
         'error'
       );
       throw err;
+    } finally {
+      setIsSavingAttendance(false);
     }
   };
 
@@ -495,6 +684,10 @@ export default function App() {
   };
 
   const handleClearAttendanceRecord = async (employeeId: string, selectedDate: string) => {
+    if (sessionRole === 'attendance_operator') {
+      showToast('Only an Administrator can reset submitted attendance.', 'error');
+      return;
+    }
     const usingSupabase = isSupabaseConfigured(integrationConfig);
     const empName = employees.find((e) => e.id === employeeId)?.name || 'Employee';
 
@@ -652,12 +845,25 @@ export default function App() {
     showToast('Exported employee directory to CSV successfully!', 'success');
   };
 
-  // Show fixed Admin Login screen when not authenticated
+  // Prevent flashing a previous session or login page while resolving a direct check-in link
+  if (pendingSelfLinkRef.current && !isEmployeesReady) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="inline-flex items-center gap-2 text-xs font-medium text-indigo-600 bg-white px-4 py-2.5 rounded-xl border border-slate-200 shadow-xs">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>Opening your check-in portal...</span>
+        </div>
+      </div>
+    );
+  }
+
+  // Show Workspace Login screen when not authenticated
   if (!isAuthenticated) {
     return (
       <>
         <AuthScreen
           companyName={companySettings.companyName}
+          employees={employees}
           onAuthenticated={handleAuthenticated}
         />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -665,8 +871,96 @@ export default function App() {
     );
   }
 
-  // Today present count for sidebar badge & dynamic notification count
   const todayStr = getDateString(0);
+
+  if (sessionRole === 'attendance_operator') {
+    const operatorEmployees = sanitizeEmployeesForOperator(employees);
+    const todayOnlyAttendance = attendanceRecords.filter((r) => r.date === todayStr);
+
+    return (
+      <>
+        <OperatorAttendancePortal
+          employees={operatorEmployees}
+          departments={departments}
+          todayAttendanceRecords={todayOnlyAttendance}
+          companySettings={companySettings}
+          todayDate={todayStr}
+          operatorName={sessionAccount.name}
+          operatorEmail={sessionAccount.email}
+          isLoadingData={isLoadingData}
+          isSaving={isSavingAttendance}
+          onSubmitAttendance={handleSaveAttendance}
+          onSaveSingleAttendance={handleSaveSingleAttendance}
+          onCheckOutRecord={handleCheckOutRecord}
+          onLogout={handleLogout}
+          showToast={showToast}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  if (sessionRole === 'employee_self') {
+    const matchedEmployee = employees.find((e) => e.id === sessionAccount.employeeId);
+    const todayOnlyAttendance = attendanceRecords.filter(
+      (r) => r.date === todayStr && r.employeeId === sessionAccount.employeeId
+    );
+
+    if (!isEmployeesReady && isLoadingData) {
+      return (
+        <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-indigo-600 bg-white px-4 py-2.5 rounded-xl border border-slate-200">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Loading your attendance portal...</span>
+          </div>
+        </div>
+      );
+    }
+
+    if (!matchedEmployee || matchedEmployee.status === 'Inactive') {
+      return (
+        <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6 text-center">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-sm w-full space-y-3 shadow-xs">
+            <h2 className="text-lg font-bold text-slate-900">
+              {matchedEmployee ? 'Profile Inactive' : 'Employee profile not found'}
+            </h2>
+            <p className="text-xs text-slate-500">
+              {matchedEmployee
+                ? 'Your profile is currently marked Inactive. Please contact your administrator.'
+                : 'Your employee profile could not be matched. Please contact your administrator.'}
+            </p>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium cursor-pointer"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        <EmployeeSelfAttendancePortal
+          employee={sanitizeSingleEmployeeForSelf(matchedEmployee)}
+          todayAttendanceRecords={todayOnlyAttendance}
+          companySettings={companySettings}
+          todayDate={todayStr}
+          isSaving={isSavingAttendance}
+          onSaveSelfAttendance={async (rec, actionMessage) => {
+            await handleSaveSingleAttendance(rec, actionMessage);
+          }}
+          onLogout={handleLogout}
+          showToast={showToast}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  // Today present count for sidebar badge & dynamic notification count
   const attendanceEligibleEmployees = getDailyAttendanceEmployees(employees);
   const eligibleEmployeeIds = new Set(attendanceEligibleEmployees.map((e) => e.id));
   const todayPresentCount = attendanceRecords.filter(
@@ -804,6 +1098,11 @@ export default function App() {
               onCheckOutRecord={handleCheckOutRecord}
               onClearAttendanceRecord={handleClearAttendanceRecord}
               onSyncToGoogleSheets={handleManualGoogleSheetsSync}
+              onUpdatePublicPortalUrl={(publicPortalUrl) => {
+                const updatedSettings = { ...companySettings, publicPortalUrl };
+                setCompanySettings(updatedSettings);
+                saveCompanySettings(updatedSettings);
+              }}
               sheetsSyncedLedger={sheetsSyncedLedger}
               isSaving={isSavingAttendance}
               isSyncingSheets={isSyncingSheets}
@@ -915,7 +1214,9 @@ export default function App() {
         }}
         employee={selectedEmployeeDetail}
         attendanceRecords={attendanceRecords}
+        publicPortalUrl={companySettings.publicPortalUrl}
         onOpenEmployeeSheet={handleOpenEmployeeSheet}
+        showToast={showToast}
       />
 
       <NotificationModal

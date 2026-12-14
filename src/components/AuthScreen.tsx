@@ -6,16 +6,18 @@ import {
   AlertCircle,
   ShieldCheck,
 } from 'lucide-react';
-import { AdminAccount } from '../types';
-import { authenticateAdmin } from '../services/auth';
+import { AdminAccount, Employee, UserRole } from '../types';
+import { authenticateUser } from '../services/auth';
 
 interface AuthScreenProps {
   companyName?: string;
-  onAuthenticated: (account: AdminAccount) => void;
+  employees?: Employee[];
+  onAuthenticated: (account: AdminAccount, role: UserRole) => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   companyName = 'RunBD',
+  employees = [],
   onAuthenticated,
 }) => {
   const [username, setUsername] = useState<string>('');
@@ -30,12 +32,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setIsSubmitting(true);
 
     try {
-      const result = authenticateAdmin(username, password);
-      if (!result.success || !result.account) {
-        setError(result.error || 'Invalid username or password.');
+      const result = authenticateUser(username, password, undefined, employees);
+      if (!result.success || !result.account || !result.role) {
+        setError(result.error || 'Invalid credentials. Please try again.');
         return;
       }
-      onAuthenticated(result.account);
+      onAuthenticated(result.account, result.role);
     } catch {
       setError('Authentication failed. Please try again.');
     } finally {
@@ -107,7 +109,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           <div className="relative z-10 flex items-center space-x-2 text-xs text-purple-100/90 font-medium">
             <ShieldCheck className="w-4 h-4 text-cyan-300" />
-            <span>Protected local administrator workspace</span>
+            <span>Role-scoped local workforce &amp; attendance workspace</span>
           </div>
         </div>
 
@@ -124,13 +126,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <div className="max-w-sm w-full mx-auto space-y-6">
             <div className="space-y-1.5">
               <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-purple-50 text-[#5B32E5]">
-                Administrator Access
+                Workforce &amp; Attendance Access
               </span>
               <h2 className="text-2xl sm:text-3xl font-extrabold text-[#5B32E5] tracking-tight pt-1">
-                Admin Login
+                Workspace Login
               </h2>
               <p className="text-xs text-slate-500 font-medium">
-                Enter your administrator credentials to access the workforce dashboard.
+                Sign in as Admin, Attendance Officer, or Staff (using Phone / Email &amp; 6-digit PIN).
               </p>
             </div>
 
@@ -147,14 +149,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <form onSubmit={handleLoginSubmit} className="space-y-4">
               <div className="space-y-1.5">
                 <label htmlFor="login-username" className="block text-xs font-bold text-slate-700">
-                  Username / Email
+                  Email, Phone, or Username
                 </label>
                 <input
                   id="login-username"
                   type="text"
                   required
                   autoComplete="username"
-                  placeholder="admin@runbd"
+                  placeholder="admin@runbd, phone, or email"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="w-full bg-white border border-slate-300 focus:border-[#5B32E5] focus:ring-2 focus:ring-purple-100 text-sm text-slate-900 rounded-full px-5 py-3 outline-none transition-all"
@@ -163,7 +165,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
               <div className="space-y-1.5">
                 <label htmlFor="login-password" className="block text-xs font-bold text-slate-700">
-                  Password
+                  Password or 6-digit PIN
                 </label>
                 <div className="relative">
                   <input
@@ -171,7 +173,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     type={showPassword ? 'text' : 'password'}
                     required
                     autoComplete="current-password"
-                    placeholder="Enter your password"
+                    placeholder="Enter password or 6-digit PIN"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full bg-white border border-slate-300 focus:border-[#5B32E5] focus:ring-2 focus:ring-purple-100 text-sm text-slate-900 rounded-full pl-5 pr-12 py-3 outline-none transition-all"
@@ -192,7 +194,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 disabled={isSubmitting}
                 className="w-full mt-2 bg-[#5B32E5] hover:bg-[#4C24C9] disabled:opacity-60 text-white py-3.5 rounded-full font-bold text-sm shadow-lg shadow-indigo-500/25 transition-all cursor-pointer"
               >
-                {isSubmitting ? 'Signing In...' : 'Login to Dashboard'}
+                {isSubmitting ? 'Signing In...' : 'Sign In'}
               </button>
             </form>
           </div>

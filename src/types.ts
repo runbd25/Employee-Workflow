@@ -40,11 +40,35 @@ export interface Department {
 
 export interface CompanySettings {
   companyName: string;
+  publicPortalUrl?: string; // e.g. https://staff.runbd.org
   workStartTime: string; // HH:mm (e.g. 10:00)
   workEndTime: string;   // HH:mm (e.g. 19:00)
   lateGraceMinutes: number; // configurable grace minutes after workStartTime
   currency: string;
   timezone: string;
+}
+
+export type UserRole = 'admin' | 'attendance_operator' | 'employee_self';
+
+export interface OperatorEmployee {
+  id: string;
+  name: string;
+  role: string;
+  department: string;
+  status: EmploymentStatus;
+  avatarUrl: string;
+}
+
+export interface SelfEmployeeProfile {
+  id: string;
+  name: string;
+  role: string;
+  department: string;
+  status: EmploymentStatus;
+  email: string;
+  phone: string;
+  hiredDate: string;
+  avatarUrl: string;
 }
 
 export interface AdminAccount {
@@ -53,6 +77,8 @@ export interface AdminAccount {
   passwordHash: string;
   salt: string;
   createdAt: string;
+  role?: UserRole;
+  employeeId?: string;
 }
 
 export interface IntegrationConfig {

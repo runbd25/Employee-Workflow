@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Employee, AttendanceRecord } from '../types';
-import { X, Mail, Phone, Calendar, Briefcase, MapPin, User, IdCard, FileSpreadsheet } from 'lucide-react';
+import { X, Mail, Phone, Calendar, Briefcase, MapPin, User, IdCard, FileSpreadsheet, KeyRound, Copy, Check } from 'lucide-react';
 import { formatBDT } from '../utils/attendanceUtils';
+import { computeEmployeeAccessCode, buildEmployeeCheckInUrl } from '../services/auth';
 import { EmployeeAvatar } from './EmployeeAvatar';
 
 interface EmployeeDetailModalProps {
@@ -9,7 +10,9 @@ interface EmployeeDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   attendanceRecords: AttendanceRecord[];
+  publicPortalUrl?: string;
   onOpenEmployeeSheet?: (emp: Employee) => void;
+  showToast?: (message: string, type?: 'success' | 'error') => void;
 }
 
 export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
@@ -17,9 +20,15 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
   isOpen,
   onClose,
   attendanceRecords,
+  publicPortalUrl,
   onOpenEmployeeSheet,
+  showToast,
 }) => {
+  const [copiedLink, setCopiedLink] = useState(false);
   if (!isOpen || !employee) return null;
+
+  const personalPin = computeEmployeeAccessCode(employee.id);
+  const personalCheckInUrl = buildEmployeeCheckInUrl(employee.id, publicPortalUrl, employee.name);
 
   // Get recent attendance for this employee
   const empAttendance = attendanceRecords
@@ -140,11 +149,39 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
               </div>
             </div>
 
-            <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 flex items-center space-x-3">
-              <MapPin className="w-4 h-4 text-slate-400 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-[11px] text-slate-500 font-medium">Address</p>
-                <p className="text-xs font-semibold text-slate-900 truncate">{employee.address}</p>
+            <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 flex items-start space-x-3 sm:col-span-2">
+              <KeyRound className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <p className="text-[11px] text-slate-500 font-medium">Personal Check-In PIN &amp; Link</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-mono font-bold text-indigo-700 bg-white px-2.5 py-0.5 rounded border border-indigo-200 select-all tabular-nums">
+                    PIN: {personalPin}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(personalCheckInUrl);
+                        setCopiedLink(true);
+                        setTimeout(() => setCopiedLink(false), 2500);
+                        showToast?.(`Check-in link for ${employee.name} copied!`, 'success');
+                      } catch {
+                        showToast?.('Failed to copy link.', 'error');
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-md border transition-colors cursor-pointer ${
+                      copiedLink
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-white text-indigo-600 hover:bg-indigo-50 border-indigo-200'
+                    }`}
+                  >
+                    {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedLink ? 'Link Copied!' : 'Copy Check-In Link'}</span>
+                  </button>
+                </div>
+                <p className="text-[11px] font-mono text-slate-600 truncate select-all" title={personalCheckInUrl}>
+                  {personalCheckInUrl}
+                </p>
               </div>
             </div>
           </div>

@@ -1,3 +1,5 @@
+import { UserRole } from '../types';
+
 export type AppTab =
   | 'dashboard'
   | 'attendance'
@@ -5,6 +7,10 @@ export type AppTab =
   | 'employees'
   | 'analytics'
   | 'settings';
+
+export const OPERATOR_PORTAL_PATH = '/attendance-portal';
+export const EMPLOYEE_SELF_PORTAL_PATH = '/checkin';
+export const LEGACY_EMPLOYEE_SELF_PORTAL_PATH = '/my-attendance';
 
 export interface ParsedAppRoute {
   tab: AppTab;
@@ -139,14 +145,127 @@ export function parsePathname(rawPathname: string): ParsedAppRoute {
   };
 }
 
+export function isOperatorPortalPathname(rawPathname: string): boolean {
+  const normalized = normalizePathname(rawPathname).toLowerCase();
+  return normalized === OPERATOR_PORTAL_PATH;
+}
+
+export function isEmployeeSelfPortalPathname(rawPathname: string): boolean {
+  const normalized = normalizePathname(rawPathname).toLowerCase();
+  return (
+    normalized === EMPLOYEE_SELF_PORTAL_PATH ||
+    normalized.startsWith(`${EMPLOYEE_SELF_PORTAL_PATH}/`) ||
+    normalized === LEGACY_EMPLOYEE_SELF_PORTAL_PATH
+  );
+}
+
+export function parseEmployeeSelfSlug(rawPathname: string): string | null {
+  const normalized = normalizePathname(rawPathname);
+  const lower = normalized.toLowerCase();
+  if (!lower.startsWith(`${EMPLOYEE_SELF_PORTAL_PATH}/`)) return null;
+  const rawSlug = normalized.slice(EMPLOYEE_SELF_PORTAL_PATH.length + 1).split('/')[0] || '';
+  if (!rawSlug) return null;
+  try {
+    return decodeURIComponent(rawSlug).trim() || null;
+  } catch {
+    return rawSlug.trim() || null;
+  }
+}
+
+export function resolveCanonicalPathForRole(
+  rawPathname: string,
+  isAuthenticated: boolean,
+  role: UserRole
+): {
+  path: string;
+  tab: AppTab;
+  employeeId?: string;
+  isOperatorPortal: boolean;
+  isEmployeeSelfPortal: boolean;
+  needsReplace: boolean;
+} {
+  const normalized = normalizePathname(rawPathname);
+
+  if (!isAuthenticated) {
+    return {
+      path: '/login',
+      tab: 'dashboard',
+      isOperatorPortal: false,
+      isEmployeeSelfPortal: false,
+      needsReplace: normalized !== '/login',
+    };
+  }
+
+  if (role === 'attendance_operator') {
+    return {
+      path: OPERATOR_PORTAL_PATH,
+      tab: 'attendance',
+      isOperatorPortal: true,
+      isEmployeeSelfPortal: false,
+      needsReplace: normalized !== OPERATOR_PORTAL_PATH,
+    };
+  }
+
+  if (role === 'employee_self') {
+    return {
+      path: EMPLOYEE_SELF_PORTAL_PATH,
+      tab: 'attendance',
+      isOperatorPortal: false,
+      isEmployeeSelfPortal: true,
+      needsReplace: normalized !== EMPLOYEE_SELF_PORTAL_PATH,
+    };
+  }
+
+  if (isOperatorPortalPathname(normalized) || isEmployeeSelfPortalPathname(normalized)) {
+    return {
+      path: TAB_ROUTE_PATHS.dashboard,
+      tab: 'dashboard',
+      isOperatorPortal: false,
+      isEmployeeSelfPortal: false,
+      needsReplace: true,
+    };
+  }
+
+  const parsed = parsePathname(normalized);
+  if (parsed.isLoginPath) {
+    return {
+      path: TAB_ROUTE_PATHS.dashboard,
+      tab: 'dashboard',
+      isOperatorPortal: false,
+      isEmployeeSelfPortal: false,
+      needsReplace: true,
+    };
+  }
+
+  const canonical = buildRoutePath(parsed.tab, {
+    employeeId: parsed.employeeId ?? null,
+  });
+
+  return {
+    path: canonical,
+    tab: parsed.tab,
+    employeeId: parsed.employeeId,
+    isOperatorPortal: false,
+    isEmployeeSelfPortal: false,
+    needsReplace: parsed.needsCanonicalReplace || normalized !== canonical,
+  };
+}
+
 export function getRouteTitle(
   tab: AppTab,
   companyName: string = 'RunBD',
-  isAuthenticated: boolean = true
+  isAuthenticated: boolean = true,
+  role: UserRole = 'admin'
 ): string {
   const brand = companyName.trim() || 'RunBD';
   if (!isAuthenticated) {
-    return `Admin Login · ${brand}`;
+    return `Workspace Login · ${brand}`;
+  }
+  if (role === 'attendance_operator') {
+    return `Daily Attendance Portal · ${brand}`;
+  }
+  if (role === 'employee_self') {
+    return `My Attendance Portal · ${brand}`;
   }
   const pageTitle = TAB_PAGE_TITLES[tab] || TAB_PAGE_TITLES.dashboard;
   return `${pageTitle} · ${brand}`;

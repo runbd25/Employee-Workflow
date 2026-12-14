@@ -19,6 +19,10 @@ import {
   buildEmployeeAttendanceSheet,
   buildSingleEmployeeSheetCsvContent,
   getDailyAttendanceEmployees,
+  sanitizeEmployeesForOperator,
+  filterOperatorSubmittableRecords,
+  sanitizeSingleEmployeeForSelf,
+  validateEmployeeSelfSubmission,
 } from './attendanceUtils';
 import { AttendanceRecord, Employee } from '../types';
 
@@ -528,6 +532,245 @@ test('Inactive employees are excluded from daily attendance lists, counts, bulk 
   assert.equal(
     report.rows.some((r) => r.employeeId === 'emp-3'),
     false
+  );
+});
+
+test('sanitizeEmployeesForOperator removes private HR fields and excludes Inactive employees', () => {
+  const sensitiveTeam: Employee[] = [
+    {
+      id: 'emp-1',
+      name: 'Ayesha Rahman',
+      fatherName: 'Md. Rahman',
+      motherName: 'Begum Rahman',
+      nid: '1999123456789',
+      role: 'Senior Engineer',
+      department: 'Engineering',
+      email: 'ayesha@runbd.com',
+      phone: '+8801700000001',
+      hiredDate: '2024-01-10',
+      salary: 65000,
+      address: 'Dhaka',
+      status: 'Active',
+      avatarUrl: '',
+    },
+    {
+      id: 'emp-2',
+      name: 'Farhan',
+      role: 'Data Collect',
+      department: 'Data Collect',
+      email: 'farhan@runbd.com',
+      phone: '+8801600000002',
+      hiredDate: '2025-01-01',
+      salary: 7000,
+      address: 'Dhaka',
+      status: 'Inactive',
+      avatarUrl: '',
+    },
+  ];
+
+  const sanitized = sanitizeEmployeesForOperator(sensitiveTeam);
+  assert.equal(sanitized.length, 1);
+  assert.deepEqual(sanitized[0], {
+    id: 'emp-1',
+    name: 'Ayesha Rahman',
+    role: 'Senior Engineer',
+    department: 'Engineering',
+    status: 'Active',
+    avatarUrl: '',
+  });
+
+  const record = sanitized[0] as unknown as Record<string, unknown>;
+  for (const forbidden of [
+    'salary',
+    'nid',
+    'fatherName',
+    'motherName',
+    'email',
+    'phone',
+    'address',
+    'hiredDate',
+  ]) {
+    assert.equal(forbidden in record, false, `Expected ${forbidden} to be stripped`);
+  }
+
+  // Operator sanitized roster builds Daily Report data cleanly without PII
+  const opReport = buildDailyReportData(sanitized, {
+    'emp-1': { status: 'Present', checkInTime: '09:58', checkOutTime: '19:00' },
+  });
+  assert.equal(opReport.totalStaff, 1);
+  assert.equal(opReport.presentCount, 1);
+  assert.equal(opReport.rows[0].employeeName, 'Ayesha Rahman');
+});
+
+test('filterOperatorSubmittableRecords blocks edits to saved records while allowing new entries and open punch-out', () => {
+  const today = '2026-12-13';
+  const existing: AttendanceRecord[] = [
+    {
+      id: 'att-emp-1-2026-12-13',
+      employeeId: 'emp-1',
+      date: today,
+      status: 'Present',
+      checkInTime: '09:55',
+      checkOutTime: '19:00',
+      notes: 'Original note',
+      workingHours: 9.1,
+      overtimeHours: 0,
+    },
+    {
+      id: 'att-emp-2-2026-12-13',
+      employeeId: 'emp-2',
+      date: today,
+      status: 'Late',
+      checkInTime: '10:20',
+      notes: 'Traffic',
+      workingHours: 0,
+      overtimeHours: 0,
+    },
+  ];
+
+  const filtered = filterOperatorSubmittableRecords(
+    [
+      // Attempt to overwrite emp-1 (already completed) -> MUST BE BLOCKED
+      {
+        id: 'att-emp-1-2026-12-13',
+        employeeId: 'emp-1',
+        date: today,
+        status: 'Absent',
+        notes: 'Tampered',
+      },
+      // Punch out emp-2 (had checkInTime, missing checkOutTime) -> preserves status/checkIn/notes!
+      {
+        id: 'att-emp-2-2026-12-13',
+        employeeId: 'emp-2',
+        date: today,
+        status: 'Present',
+        checkInTime: '09:00',
+        checkOutTime: '19:15',
+        notes: 'Overwritten note',
+        workingHours: 8.9,
+        overtimeHours: 0,
+      },
+      // Brand new entry for emp-3 -> ALLOWED
+      {
+        id: 'att-emp-3-2026-12-13',
+        employeeId: 'emp-3',
+        date: today,
+        status: 'Present',
+        checkInTime: '10:00',
+        checkOutTime: '19:00',
+        workingHours: 9.0,
+        overtimeHours: 0,
+      },
+      // Past date entry -> BLOCKED
+      {
+        id: 'att-emp-4-2026-12-12',
+        employeeId: 'emp-4',
+        date: '2026-12-12',
+        status: 'Present',
+      },
+    ],
+    existing,
+    today
+  );
+
+  assert.equal(filtered.length, 2);
+  assert.equal(filtered[0].employeeId, 'emp-2');
+  assert.equal(filtered[0].status, 'Late');
+  assert.equal(filtered[0].checkInTime, '10:20');
+  assert.equal(filtered[0].checkOutTime, '19:15');
+  assert.equal(filtered[0].notes, 'Traffic');
+
+  assert.equal(filtered[1].employeeId, 'emp-3');
+  assert.equal(filtered[1].status, 'Present');
+});
+
+test('sanitizeSingleEmployeeForSelf strips private HR fields and validateEmployeeSelfSubmission enforces one-way check-in/out', () => {
+  const emp: Employee = {
+    id: 'emp-1',
+    name: 'Ayesha Rahman',
+    fatherName: 'Md. Rahman',
+    motherName: 'Begum Rahman',
+    nid: '1999123456789',
+    role: 'Senior Engineer',
+    department: 'Engineering',
+    email: 'ayesha@runbd.com',
+    phone: '+8801700000001',
+    hiredDate: '2024-01-10',
+    salary: 65000,
+    address: 'Dhaka',
+    status: 'Active',
+    avatarUrl: '',
+  };
+
+  const safeProfile = sanitizeSingleEmployeeForSelf(emp) as unknown as Record<string, unknown>;
+  for (const forbidden of ['salary', 'nid', 'fatherName', 'motherName', 'address']) {
+    assert.equal(forbidden in safeProfile, false, `Expected ${forbidden} to be stripped`);
+  }
+  assert.equal(safeProfile.name, 'Ayesha Rahman');
+  assert.equal(safeProfile.email, 'ayesha@runbd.com');
+
+  const today = '2026-12-13';
+  // Blocks submitting for a different employeeId or different date
+  assert.equal(
+    validateEmployeeSelfSubmission(
+      { id: 'att-emp-2', employeeId: 'emp-2', date: today, status: 'Present', checkInTime: '09:55' },
+      [],
+      'emp-1',
+      today
+    ),
+    null
+  );
+  assert.equal(
+    validateEmployeeSelfSubmission(
+      { id: 'att-emp-1', employeeId: 'emp-1', date: '2026-12-12', status: 'Present', checkInTime: '09:55' },
+      [],
+      'emp-1',
+      today
+    ),
+    null
+  );
+
+  // Allows initial Present check-in
+  const checkIn = validateEmployeeSelfSubmission(
+    { id: 'att-emp-1', employeeId: 'emp-1', date: today, status: 'Present', checkInTime: '09:55', notes: 'On time' },
+    [],
+    'emp-1',
+    today
+  );
+  assert.ok(checkIn);
+  assert.equal(checkIn.status, 'Present');
+  assert.equal(checkIn.checkInTime, '09:55');
+
+  // Blocks tampering with status/checkIn after check-in, while allowing Punch Out
+  const punchOut = validateEmployeeSelfSubmission(
+    {
+      id: 'att-emp-1',
+      employeeId: 'emp-1',
+      date: today,
+      status: 'Absent',
+      checkInTime: '08:00',
+      checkOutTime: '19:10',
+      workingHours: 9.3,
+      overtimeHours: 0.3,
+    },
+    [checkIn],
+    'emp-1',
+    today
+  );
+  assert.ok(punchOut);
+  assert.equal(punchOut.status, 'Present');
+  assert.equal(punchOut.checkInTime, '09:55');
+  assert.equal(punchOut.checkOutTime, '19:10');
+
+  // Blocks second modification once check-out is already recorded
+  assert.equal(
+    validateEmployeeSelfSubmission(
+      { id: 'att-emp-1', employeeId: 'emp-1', date: today, status: 'Present', checkOutTime: '20:00' },
+      [punchOut],
+      'emp-1',
+      today
+    ),
+    null
   );
 });
 

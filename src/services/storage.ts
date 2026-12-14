@@ -79,6 +79,9 @@ export const getCompanySettings = (): CompanySettings => {
     if (!merged.companyName || merged.companyName === 'WorkForce Pro Inc.') {
       merged.companyName = INITIAL_SETTINGS.companyName;
     }
+    if (!merged.publicPortalUrl || !merged.publicPortalUrl.trim()) {
+      merged.publicPortalUrl = INITIAL_SETTINGS.publicPortalUrl;
+    }
     return merged;
   } catch {
     return INITIAL_SETTINGS;

@@ -1,4 +1,4 @@
-import { AttendanceRecord, AttendanceStatus, Employee } from '../types';
+import { AttendanceRecord, AttendanceStatus, Employee, OperatorEmployee, SelfEmployeeProfile } from '../types';
 
 /**
  * Parses a "HH:mm" 24-hour string into total minutes since midnight.
@@ -112,15 +112,168 @@ export interface PrintableAttendanceSummary {
 /**
  * Returns only employees eligible for Daily Attendance tracking (excludes 'Inactive' status).
  */
-export function getDailyAttendanceEmployees(employees: Employee[]): Employee[] {
+export function getDailyAttendanceEmployees<T extends Pick<Employee, 'status'>>(
+  employees: T[]
+): T[] {
   return employees.filter((emp) => emp.status !== 'Inactive');
+}
+
+/**
+ * Strips all private HR fields (salary, NID, father/mother name, email, phone, address, hiredDate)
+ * and excludes Inactive employees so the Attendance Operator UI receives zero confidential staff data.
+ */
+export function sanitizeEmployeesForOperator(employees: Employee[]): OperatorEmployee[] {
+  return getDailyAttendanceEmployees(employees).map((emp) => ({
+    id: emp.id,
+    name: emp.name,
+    role: emp.role,
+    department: emp.department,
+    status: emp.status,
+    avatarUrl: emp.avatarUrl || '',
+  }));
+}
+
+/**
+ * Enforces read-only protection on already-saved attendance records for the Attendance Officer.
+ * Allows:
+ *  - New records for todayDate that do not exist yet in existingRecords.
+ *  - One-way Punch Out completion when an existing Present/Late record has checkInTime and no checkOutTime
+ *    (preserving original status, checkInTime, and notes while filling checkOutTime and hours).
+ * Blocks any attempt to edit/overwrite already-saved statuses, check-in times, notes, or other dates.
+ */
+export function filterOperatorSubmittableRecords(
+  incomingRecords: AttendanceRecord[],
+  existingRecords: AttendanceRecord[],
+  todayDate: string
+): AttendanceRecord[] {
+  const existingByEmpToday = new Map<string, AttendanceRecord>();
+  existingRecords.forEach((rec) => {
+    if (rec.date === todayDate) {
+      existingByEmpToday.set(rec.employeeId, rec);
+    }
+  });
+
+  const allowed: AttendanceRecord[] = [];
+  incomingRecords.forEach((rec) => {
+    if (rec.date !== todayDate) return;
+    const saved = existingByEmpToday.get(rec.employeeId);
+    if (!saved) {
+      allowed.push(rec);
+      return;
+    }
+
+    const canPunchOutOnly =
+      (saved.status === 'Present' || saved.status === 'Late') &&
+      parseTimeToMinutes(saved.checkInTime) !== null &&
+      (!saved.checkOutTime || !saved.checkOutTime.trim()) &&
+      parseTimeToMinutes(rec.checkOutTime) !== null;
+
+    if (canPunchOutOnly) {
+      allowed.push({
+        ...saved,
+        checkOutTime: rec.checkOutTime,
+        workingHours: rec.workingHours ?? saved.workingHours ?? 0,
+        overtimeHours: rec.overtimeHours ?? saved.overtimeHours ?? 0,
+      });
+    }
+  });
+
+  return allowed;
+}
+
+/**
+ * Strips sensitive HR fields (salary, NID, father/mother name, address) so the
+ * Employee Self Check-In Portal only receives safe personal profile fields.
+ */
+export function sanitizeSingleEmployeeForSelf(employee: Employee): SelfEmployeeProfile {
+  return {
+    id: employee.id,
+    name: employee.name,
+    role: employee.role,
+    department: employee.department,
+    status: employee.status,
+    email: employee.email,
+    phone: employee.phone,
+    hiredDate: employee.hiredDate,
+    avatarUrl: employee.avatarUrl || '',
+  };
+}
+
+export function validateEmployeeSelfSubmission(
+  incoming: AttendanceRecord,
+  existingRecords: AttendanceRecord[],
+  employeeId: string,
+  todayDate: string
+): AttendanceRecord | null {
+  if (!employeeId || incoming.employeeId !== employeeId || incoming.date !== todayDate) {
+    return null;
+  }
+
+  const saved = existingRecords.find(
+    (r) => r.employeeId === employeeId && r.date === todayDate
+  );
+
+  if (!saved) {
+    if (incoming.status === 'Leave') {
+      return {
+        id: `att-${employeeId}-${todayDate}`,
+        employeeId,
+        date: todayDate,
+        status: 'Leave',
+        checkInTime: undefined,
+        checkOutTime: undefined,
+        notes: (incoming.notes || '').trim(),
+        workingHours: 0,
+        overtimeHours: 0,
+      };
+    }
+
+    if (incoming.status !== 'Present' && incoming.status !== 'Late') {
+      return null;
+    }
+
+    if (parseTimeToMinutes(incoming.checkInTime) === null) {
+      return null;
+    }
+
+    return {
+      id: `att-${employeeId}-${todayDate}`,
+      employeeId,
+      date: todayDate,
+      status: incoming.status,
+      checkInTime: incoming.checkInTime,
+      checkOutTime: undefined,
+      notes: (incoming.notes || '').trim(),
+      workingHours: 0,
+      overtimeHours: 0,
+    };
+  }
+
+  const canCheckOutOnly =
+    (saved.status === 'Present' || saved.status === 'Late') &&
+    parseTimeToMinutes(saved.checkInTime) !== null &&
+    (!saved.checkOutTime || !saved.checkOutTime.trim()) &&
+    parseTimeToMinutes(incoming.checkOutTime) !== null;
+
+  if (!canCheckOutOnly) {
+    return null;
+  }
+
+  return {
+    ...saved,
+    checkOutTime: incoming.checkOutTime,
+    workingHours: incoming.workingHours ?? saved.workingHours ?? 0,
+    overtimeHours: incoming.overtimeHours ?? saved.overtimeHours ?? 0,
+  };
 }
 
 /**
  * Builds deterministic rows and summary counts for the 1-page printable Daily Office Attendance Report.
  */
-export function buildDailyReportData(
-  employees: Employee[],
+export function buildDailyReportData<
+  T extends Pick<Employee, 'id' | 'name' | 'avatarUrl' | 'role' | 'department' | 'status'>,
+>(
+  employees: T[],
   dailyMap: Record<string, Partial<AttendanceRecord>>,
   workStartTime: string = '10:00',
   workEndTime: string = '19:00'
@@ -245,8 +398,8 @@ export function getRowAttendanceStatus(
   return dailyMap[employeeId]?.status || 'Unmarked';
 }
 
-export function computeAttendanceStatusCounts(
-  employees: Employee[],
+export function computeAttendanceStatusCounts<T extends Pick<Employee, 'id' | 'status'>>(
+  employees: T[],
   dailyMap: Record<string, Partial<AttendanceRecord>>
 ): AttendanceStatusCounts {
   const eligibleEmployees = getDailyAttendanceEmployees(employees);
@@ -275,15 +428,17 @@ export function computeAttendanceStatusCounts(
   };
 }
 
-export function filterAttendanceEmployees(
-  employees: Employee[],
+export function filterAttendanceEmployees<
+  T extends Pick<Employee, 'id' | 'name' | 'role' | 'department' | 'status'>,
+>(
+  employees: T[],
   dailyMap: Record<string, Partial<AttendanceRecord>>,
   filters: {
     searchQuery?: string;
     department?: string;
     status?: AttendanceFilterStatus;
   }
-): Employee[] {
+): T[] {
   const query = (filters.searchQuery || '').trim().toLowerCase();
   const department = filters.department || 'All';
   const statusFilter = filters.status || 'All';
@@ -303,10 +458,10 @@ export function filterAttendanceEmployees(
   });
 }
 
-export function getActiveCheckOutCandidates(
-  employees: Employee[],
+export function getActiveCheckOutCandidates<T extends Pick<Employee, 'id' | 'status'>>(
+  employees: T[],
   dailyMap: Record<string, Partial<AttendanceRecord>>
-): Employee[] {
+): T[] {
   return getDailyAttendanceEmployees(employees).filter((emp) => {
     const rec = dailyMap[emp.id];
     if (!rec) return false;
@@ -325,8 +480,8 @@ export type BulkAttendanceActionType =
   | 'mark_unmarked_absent'
   | 'checkout_active';
 
-export function buildBulkAttendanceUpdate(params: {
-  employees: Employee[];
+export function buildBulkAttendanceUpdate<T extends Pick<Employee, 'id' | 'status'>>(params: {
+  employees: T[];
   dailyMap: Record<string, Partial<AttendanceRecord>>;
   selectedIds: string[];
   action: BulkAttendanceActionType;

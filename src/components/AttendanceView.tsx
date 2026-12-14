@@ -21,6 +21,8 @@ import {
   Check,
   Lock,
   X,
+  KeyRound,
+  Link2,
 } from 'lucide-react';
 import {
   evaluateCheckInStatus,
@@ -50,6 +52,12 @@ import {
   filterUnsyncedAttendanceRecords,
   isAttendanceSyncedToSheets,
 } from '../services/googleSheets';
+import {
+  computeEmployeeAccessCode,
+  buildEmployeeCheckInUrl,
+  buildSharedCheckInPortalUrl,
+  normalizePublicPortalOrigin,
+} from '../services/auth';
 
 interface AttendanceViewProps {
   employees: Employee[];
@@ -65,6 +73,7 @@ interface AttendanceViewProps {
   onCheckOutRecord?: (record: AttendanceRecord) => Promise<void> | void;
   onClearAttendanceRecord?: (employeeId: string, selectedDate: string) => Promise<void> | void;
   onSyncToGoogleSheets?: (recordsForDate: AttendanceRecord[], selectedDate: string) => Promise<void> | void;
+  onUpdatePublicPortalUrl?: (url: string) => void;
   sheetsSyncedLedger?: Record<string, string>;
   isSaving?: boolean;
   isSyncingSheets?: boolean;
@@ -106,6 +115,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   onCheckOutRecord,
   onClearAttendanceRecord,
   onSyncToGoogleSheets,
+  onUpdatePublicPortalUrl,
   sheetsSyncedLedger = {},
   isSaving = false,
   isSyncingSheets = false,
@@ -132,6 +142,22 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     fileName: string;
     blob: Blob;
   } | null>(null);
+  const [isSelfLinksModalOpen, setIsSelfLinksModalOpen] = useState<boolean>(false);
+  const [copiedLinkEmpId, setCopiedLinkEmpId] = useState<string | null>(null);
+  const [copiedInviteEmpId, setCopiedInviteEmpId] = useState<string | null>(null);
+  const [copiedSharedPortal, setCopiedSharedPortal] = useState<boolean>(false);
+  const [copiedAllLinks, setCopiedAllLinks] = useState<boolean>(false);
+  const [isEditingDomain, setIsEditingDomain] = useState<boolean>(false);
+  const [domainDraft, setDomainDraft] = useState<string>(() =>
+    normalizePublicPortalOrigin(companySettings.publicPortalUrl)
+  );
+
+  const activePortalOrigin = normalizePublicPortalOrigin(companySettings.publicPortalUrl);
+  const sharedCheckInUrl = buildSharedCheckInPortalUrl(activePortalOrigin);
+
+  useEffect(() => {
+    setDomainDraft(normalizePublicPortalOrigin(companySettings.publicPortalUrl));
+  }, [companySettings.publicPortalUrl]);
 
   const attendanceEmployees = useMemo(
     () => getDailyAttendanceEmployees(employees),
@@ -849,6 +875,17 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
             </p>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsSelfLinksModalOpen(true)}
+                disabled={attendanceEmployees.length === 0}
+                title="Share personal self check-in links & access codes with employees"
+                className="h-9 px-3 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed text-indigo-700 text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Self Check-In Links</span>
+              </button>
+
               <button
                 type="button"
                 onClick={markAllPresent}
@@ -2033,6 +2070,267 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 <ImageDown className="w-3.5 h-3.5" />
                 <span>Download PNG</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Employee Self Check-In Links & Codes Modal */}
+      {isSelfLinksModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Employee Self Check-In Links & PINs"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 print:hidden"
+        >
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0 bg-slate-50/70">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+                    Staff Self Check-In Links &amp; 6-Digit PINs
+                  </h3>
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    Domain: <span className="font-mono font-semibold text-indigo-700">{activePortalOrigin}</span> · Checked in today:{' '}
+                    <span className="font-semibold text-indigo-700">
+                      {statusCounts.present + statusCounts.late}/{statusCounts.total}
+                    </span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSelfLinksModalOpen(false)}
+                aria-label="Close check-in links modal"
+                className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+              {/* Active Domain + Shared Portal Banner */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-500">Active Public Domain</span>
+                    {onUpdatePublicPortalUrl && !isEditingDomain && (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingDomain(true)}
+                        className="text-[11px] font-medium text-indigo-600 hover:underline cursor-pointer"
+                      >
+                        Change
+                      </button>
+                    )}
+                  </div>
+                  {isEditingDomain ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="url"
+                        aria-label="Public check-in domain URL"
+                        value={domainDraft}
+                        onChange={(e) => setDomainDraft(e.target.value)}
+                        className="flex-1 h-8 bg-white border border-indigo-300 rounded-lg px-2.5 text-xs font-mono text-slate-900 outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const normalized = normalizePublicPortalOrigin(domainDraft);
+                          setDomainDraft(normalized);
+                          onUpdatePublicPortalUrl?.(normalized);
+                          setIsEditingDomain(false);
+                          showToast(`Check-in domain updated to ${normalized}`, 'success');
+                        }}
+                        className="h-8 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-xs font-mono font-semibold text-slate-900 truncate">
+                      {activePortalOrigin}
+                    </p>
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-indigo-200/80 bg-indigo-50/50 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-indigo-700">Shared Staff Portal Link</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(sharedCheckInUrl);
+                          setCopiedSharedPortal(true);
+                          setTimeout(() => setCopiedSharedPortal(false), 2500);
+                          showToast('Shared check-in portal link copied!', 'success');
+                        } catch {
+                          showToast('Failed to copy shared link.', 'error');
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-indigo-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedSharedPortal ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedSharedPortal ? 'Copied!' : 'Copy'}</span>
+                    </button>
+                  </div>
+                  <p className="text-xs font-mono font-semibold text-slate-900 truncate select-all" title={sharedCheckInUrl}>
+                    {sharedCheckInUrl}
+                  </p>
+                </div>
+              </div>
+
+              {attendanceEmployees.map((emp) => {
+                const pin = computeEmployeeAccessCode(emp.id);
+                const url = buildEmployeeCheckInUrl(emp.id, activePortalOrigin, emp.name);
+                const rowStatus = getRowAttendanceStatus(dailyMap, emp.id);
+                const isCopied = copiedLinkEmpId === emp.id;
+                const isInviteCopied = copiedInviteEmpId === emp.id;
+
+                return (
+                  <div
+                    key={emp.id}
+                    className="p-3.5 rounded-xl border border-slate-200/80 bg-white space-y-2.5"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <EmployeeAvatar
+                          name={emp.name}
+                          avatarUrl={emp.avatarUrl}
+                          sizeClass="w-10 h-10"
+                          textSizeClass="text-xs"
+                          className="border border-slate-200 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                              {emp.name}
+                            </p>
+                            <span
+                              className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
+                                rowStatus === 'Present'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : rowStatus === 'Late'
+                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                    : rowStatus === 'Leave'
+                                      ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                      : rowStatus === 'Absent'
+                                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              {rowStatus}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {emp.role} · {emp.phone || emp.email || emp.id}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <span className="text-xs font-mono font-bold text-indigo-700 bg-indigo-50/70 px-2.5 py-1 rounded-lg border border-indigo-200 select-all tabular-nums">
+                          PIN: {pin}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(url);
+                              setCopiedLinkEmpId(emp.id);
+                              setTimeout(() => setCopiedLinkEmpId(null), 2500);
+                              showToast(`Copied check-in link for ${emp.name}!`, 'success');
+                            } catch {
+                              showToast('Failed to copy link.', 'error');
+                            }
+                          }}
+                          className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            isCopied
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>{isCopied ? 'Copied!' : 'Copy Link'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const inviteText = `Hi ${emp.name},\nTap your personal link below for daily attendance check-in:\n${url}\n\nOr open ${sharedCheckInUrl} and sign in with your phone/email and PIN: ${pin}`;
+                            try {
+                              await navigator.clipboard.writeText(inviteText);
+                              setCopiedInviteEmpId(emp.id);
+                              setTimeout(() => setCopiedInviteEmpId(null), 2500);
+                              showToast(`Copied ready-to-send invite for ${emp.name}!`, 'success');
+                            } catch {
+                              showToast('Failed to copy invite message.', 'error');
+                            }
+                          }}
+                          className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            isInviteCopied
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                          }`}
+                        >
+                          {isInviteCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>{isInviteCopied ? 'Invite Copied!' : 'Copy Invite'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] font-mono text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200/70 truncate select-all" title={url}>
+                      {url}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200/80 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+              <p className="text-[11px] text-slate-500">
+                Staff can also open <span className="font-mono font-medium">{sharedCheckInUrl}</span> with Phone/Email &amp; 6-digit PIN.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const formatted = [
+                      `Shared Check-In Portal: ${sharedCheckInUrl}`,
+                      ...attendanceEmployees.map((emp) => {
+                        const pin = computeEmployeeAccessCode(emp.id);
+                        const url = buildEmployeeCheckInUrl(emp.id, activePortalOrigin, emp.name);
+                        return `${emp.name} (${emp.phone || emp.email || emp.id}) | PIN: ${pin}\n${url}`;
+                      }),
+                    ].join('\n\n');
+                    try {
+                      await navigator.clipboard.writeText(formatted);
+                      setCopiedAllLinks(true);
+                      setTimeout(() => setCopiedAllLinks(false), 2500);
+                      showToast(
+                        `Copied ${activePortalOrigin} check-in links for all ${attendanceEmployees.length} staff!`,
+                        'success'
+                      );
+                    } catch {
+                      showToast('Failed to copy all links.', 'error');
+                    }
+                  }}
+                  className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedAllLinks ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedAllLinks ? 'All Links Copied!' : 'Copy All Links'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSelfLinksModalOpen(false)}
+                  className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
             </div>
           </div>
         </div>

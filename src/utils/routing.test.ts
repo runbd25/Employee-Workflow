@@ -5,6 +5,12 @@ import {
   parsePathname,
   getRouteTitle,
   TAB_ROUTE_PATHS,
+  OPERATOR_PORTAL_PATH,
+  EMPLOYEE_SELF_PORTAL_PATH,
+  isOperatorPortalPathname,
+  isEmployeeSelfPortalPathname,
+  parseEmployeeSelfSlug,
+  resolveCanonicalPathForRole,
 } from './routing.ts';
 
 test('TAB_ROUTE_PATHS and buildRoutePath generate clean individual URLs for every workspace view', () => {
@@ -91,7 +97,112 @@ test('parsePathname resolves canonical URLs, aliases, trailing slashes, and empl
 });
 
 test('getRouteTitle formats page titles cleanly for login and authenticated routes', () => {
-  assert.equal(getRouteTitle('dashboard', 'RunBD', false), 'Admin Login · RunBD');
+  assert.equal(getRouteTitle('dashboard', 'RunBD', false), 'Workspace Login · RunBD');
   assert.equal(getRouteTitle('attendance', 'RunBD', true), 'Daily Attendance · RunBD');
   assert.equal(getRouteTitle('employees', 'RunBD', true), 'Employee List · RunBD');
+  assert.equal(
+    getRouteTitle('attendance', 'RunBD', true, 'attendance_operator'),
+    'Daily Attendance Portal · RunBD'
+  );
+  assert.equal(
+    getRouteTitle('attendance', 'RunBD', true, 'employee_self'),
+    'My Attendance Portal · RunBD'
+  );
+});
+
+test('resolveCanonicalPathForRole strictly locks attendance_operator and employee_self to their portals', () => {
+  assert.equal(OPERATOR_PORTAL_PATH, '/attendance-portal');
+  assert.equal(EMPLOYEE_SELF_PORTAL_PATH, '/checkin');
+  assert.equal(isOperatorPortalPathname('/attendance-portal/'), true);
+  assert.equal(isOperatorPortalPathname('/dashboard'), false);
+  assert.equal(isEmployeeSelfPortalPathname('/checkin/'), true);
+  assert.equal(isEmployeeSelfPortalPathname('/checkin/sumiya-akter-mim'), true);
+  assert.equal(isEmployeeSelfPortalPathname('/my-attendance/'), true);
+  assert.equal(isEmployeeSelfPortalPathname('/dashboard'), false);
+  assert.equal(parseEmployeeSelfSlug('/checkin/sumiya-akter-mim'), 'sumiya-akter-mim');
+  assert.equal(parseEmployeeSelfSlug('/checkin'), null);
+
+  // Unauthenticated always routes to /login
+  assert.deepEqual(resolveCanonicalPathForRole('/dashboard', false, 'attendance_operator'), {
+    path: '/login',
+    tab: 'dashboard',
+    isOperatorPortal: false,
+    isEmployeeSelfPortal: false,
+    needsReplace: true,
+  });
+
+  // Operator trying to visit any admin URL is strictly forced to /attendance-portal
+  for (const adminPath of [
+    '/',
+    '/login',
+    '/dashboard',
+    '/employee-list',
+    '/employee-sheets/emp-1',
+    '/analytics',
+    '/settings',
+    '/daily-attendance',
+    '/checkin',
+    '/my-attendance',
+  ]) {
+    const resolved = resolveCanonicalPathForRole(adminPath, true, 'attendance_operator');
+    assert.equal(resolved.path, '/attendance-portal');
+    assert.equal(resolved.isOperatorPortal, true);
+    assert.equal(resolved.isEmployeeSelfPortal, false);
+    assert.equal(resolved.needsReplace, true);
+  }
+
+  // Operator on /attendance-portal stays cleanly without replace
+  assert.equal(
+    resolveCanonicalPathForRole('/attendance-portal', true, 'attendance_operator').needsReplace,
+    false
+  );
+
+  // Employee self role trying to visit any other URL is forced to /checkin
+  for (const blockedPath of ['/', '/login', '/dashboard', '/employee-list', '/attendance-portal', '/my-attendance']) {
+    const resolved = resolveCanonicalPathForRole(blockedPath, true, 'employee_self');
+    assert.equal(resolved.path, '/checkin');
+    assert.equal(resolved.isEmployeeSelfPortal, true);
+    assert.equal(resolved.isOperatorPortal, false);
+    assert.equal(resolved.needsReplace, true);
+  }
+
+  assert.equal(
+    resolveCanonicalPathForRole('/checkin', true, 'employee_self').needsReplace,
+    false
+  );
+
+  // Admin visiting /attendance-portal, /checkin, /my-attendance, or /login redirects to /dashboard
+  assert.deepEqual(resolveCanonicalPathForRole('/attendance-portal', true, 'admin'), {
+    path: '/dashboard',
+    tab: 'dashboard',
+    isOperatorPortal: false,
+    isEmployeeSelfPortal: false,
+    needsReplace: true,
+  });
+
+  assert.deepEqual(resolveCanonicalPathForRole('/checkin', true, 'admin'), {
+    path: '/dashboard',
+    tab: 'dashboard',
+    isOperatorPortal: false,
+    isEmployeeSelfPortal: false,
+    needsReplace: true,
+  });
+
+  assert.deepEqual(resolveCanonicalPathForRole('/my-attendance', true, 'admin'), {
+    path: '/dashboard',
+    tab: 'dashboard',
+    isOperatorPortal: false,
+    isEmployeeSelfPortal: false,
+    needsReplace: true,
+  });
+
+  // Admin visiting normal admin paths preserves them
+  assert.deepEqual(resolveCanonicalPathForRole('/employee-list', true, 'admin'), {
+    path: '/employee-list',
+    tab: 'employees',
+    employeeId: undefined,
+    isOperatorPortal: false,
+    isEmployeeSelfPortal: false,
+    needsReplace: false,
+  });
 });
