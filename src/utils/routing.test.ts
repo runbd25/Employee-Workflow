@@ -16,6 +16,7 @@ import {
 test('TAB_ROUTE_PATHS and buildRoutePath generate clean individual URLs for every workspace view', () => {
   assert.equal(buildRoutePath('dashboard'), '/dashboard');
   assert.equal(buildRoutePath('attendance'), '/daily-attendance');
+  assert.equal(buildRoutePath('applications'), '/applications');
   assert.equal(buildRoutePath('employee-sheets'), '/employee-sheets');
   assert.equal(
     buildRoutePath('employee-sheets', { employeeId: 'emp-101' }),
@@ -24,7 +25,7 @@ test('TAB_ROUTE_PATHS and buildRoutePath generate clean individual URLs for ever
   assert.equal(buildRoutePath('employees'), '/employee-list');
   assert.equal(buildRoutePath('analytics'), '/analytics');
   assert.equal(buildRoutePath('settings'), '/settings');
-  assert.equal(Object.keys(TAB_ROUTE_PATHS).length, 6);
+  assert.equal(Object.keys(TAB_ROUTE_PATHS).length, 7);
 });
 
 test('parsePathname resolves canonical URLs, aliases, trailing slashes, and employee sheet IDs', () => {
@@ -117,10 +118,14 @@ test('resolveCanonicalPathForRole strictly locks attendance_operator and employe
   assert.equal(isOperatorPortalPathname('/dashboard'), false);
   assert.equal(isEmployeeSelfPortalPathname('/checkin/'), true);
   assert.equal(isEmployeeSelfPortalPathname('/checkin/sumiya-akter-mim'), true);
+  assert.equal(isEmployeeSelfPortalPathname('/apply'), true);
+  assert.equal(isEmployeeSelfPortalPathname('/apply/shanaz'), true);
   assert.equal(isEmployeeSelfPortalPathname('/my-attendance/'), true);
   assert.equal(isEmployeeSelfPortalPathname('/dashboard'), false);
   assert.equal(parseEmployeeSelfSlug('/checkin/sumiya-akter-mim'), 'sumiya-akter-mim');
+  assert.equal(parseEmployeeSelfSlug('/apply/shanaz'), 'shanaz');
   assert.equal(parseEmployeeSelfSlug('/checkin'), null);
+  assert.equal(parseEmployeeSelfSlug('/apply'), null);
 
   // Unauthenticated always routes to /login
   assert.deepEqual(resolveCanonicalPathForRole('/dashboard', false, 'attendance_operator'), {

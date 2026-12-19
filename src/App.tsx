@@ -4,7 +4,16 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Employee, AttendanceRecord, Department, CompanySettings, AdminAccount, IntegrationConfig, UserRole } from './types';
+import {
+  Employee,
+  AttendanceRecord,
+  Department,
+  CompanySettings,
+  AdminAccount,
+  IntegrationConfig,
+  UserRole,
+  EmployeeApplication,
+} from './types';
 import {
   getEmployees,
   saveEmployees,
@@ -45,10 +54,22 @@ import {
   getSyncedAttendanceLedger,
   filterUnsyncedAttendanceRecords,
 } from './services/googleSheets';
+import {
+  APPLICATIONS_STORAGE_KEY,
+  fetchApplications,
+  getLocalApplications,
+  upsertApplication,
+  deleteApplication,
+} from './services/applications';
+import {
+  buildLeaveAttendanceRecordsFromApplication,
+  computeApplicationCounts,
+} from './utils/applicationUtils';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { Dashboard } from './components/Dashboard';
 import { AttendanceView } from './components/AttendanceView';
+import { ApplicationsView } from './components/ApplicationsView';
 import { EmployeeSheetsView } from './components/EmployeeSheetsView';
 import { EmployeeList } from './components/EmployeeList';
 import { EmployeeModal } from './components/EmployeeModal';
@@ -74,10 +95,12 @@ import {
   TAB_ROUTE_PATHS,
   OPERATOR_PORTAL_PATH,
   EMPLOYEE_SELF_PORTAL_PATH,
+  EMPLOYEE_APPLY_PORTAL_PATH,
   buildRoutePath,
   parsePathname,
   isOperatorPortalPathname,
   isEmployeeSelfPortalPathname,
+  isEmployeeApplyPortalPathname,
   parseEmployeeSelfSlug,
   resolveCanonicalPathForRole,
   getRouteTitle,
@@ -122,9 +145,16 @@ export default function App() {
     () => initialSession?.account ?? FIXED_ADMIN_ACCOUNT
   );
   const adminAccount: AdminAccount = FIXED_ADMIN_ACCOUNT;
-  const pendingSelfLinkRef = useRef<{ empId: string; code: string } | null>(
+  const [selfPortalInitialView, setSelfPortalInitialView] = useState<'checkin' | 'applications'>(() =>
+    isEmployeeApplyPortalPathname(initialPathname) ? 'applications' : 'checkin'
+  );
+  const pendingSelfLinkRef = useRef<{ empId: string; code: string; openApply: boolean } | null>(
     isEmployeeSelfPortalPathname(initialPathname) && initialLinkEmpId && initialLinkCode
-      ? { empId: initialLinkEmpId, code: initialLinkCode }
+      ? {
+          empId: initialLinkEmpId,
+          code: initialLinkCode,
+          openApply: isEmployeeApplyPortalPathname(initialPathname),
+        }
       : null
   );
   const pendingRedirectRef = useRef<{ tab: AppTab; employeeId?: string } | null>(
@@ -140,6 +170,7 @@ export default function App() {
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
   const [isEmployeesReady, setIsEmployeesReady] = useState<boolean>(false);
   const [isSavingAttendance, setIsSavingAttendance] = useState<boolean>(false);
+  const [isSavingApplication, setIsSavingApplication] = useState<boolean>(false);
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
   const [isSyncingEmployeeTabs, setIsSyncingEmployeeTabs] = useState<boolean>(false);
   const [isGoogleSheetsSynced, setIsGoogleSheetsSynced] = useState<boolean>(() =>
@@ -152,6 +183,8 @@ export default function App() {
   // Data states
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [applications, setApplications] = useState<EmployeeApplication[]>([]);
+  const [applicationsSource, setApplicationsSource] = useState<'supabase' | 'local'>('local');
   const [departments, setDepartments] = useState<Department[]>([]);
   const [companySettings, setCompanySettings] = useState<CompanySettings>(INITIAL_SETTINGS);
   const [selectedSheetEmployeeId, setSelectedSheetEmployeeId] = useState<string | null>(
@@ -188,9 +221,10 @@ export default function App() {
     if (isSupabaseConfigured(config)) {
       setIsLoadingData(true);
       try {
-        const [empResult, attResult] = await Promise.allSettled([
+        const [empResult, attResult, appResult] = await Promise.allSettled([
           fetchEmployeesFromSupabase(),
           fetchAttendanceFromSupabase(),
+          fetchApplications(config),
         ]);
 
         if (empResult.status === 'fulfilled') {
@@ -216,6 +250,14 @@ export default function App() {
           );
           setAttendanceRecords(getAttendanceRecords());
         }
+
+        if (appResult.status === 'fulfilled') {
+          setApplications(appResult.value.applications);
+          setApplicationsSource(appResult.value.source);
+        } else {
+          setApplications(getLocalApplications());
+          setApplicationsSource('local');
+        }
       } finally {
         setIsLoadingData(false);
         setIsEmployeesReady(true);
@@ -223,6 +265,8 @@ export default function App() {
     } else {
       setEmployees(getEmployees());
       setAttendanceRecords(getAttendanceRecords());
+      setApplications(getLocalApplications());
+      setApplicationsSource('local');
       setIsEmployeesReady(true);
     }
   }, [showToast]);
@@ -232,10 +276,10 @@ export default function App() {
     void loadWorkspaceData(integrationConfig);
   }, [integrationConfig, loadWorkspaceData]);
 
-  // Process direct Employee Self Check-In link (/my-attendance?emp=...&code=...) once employees are loaded
+  // Process direct Employee Self Check-In / Apply link once employees are loaded
   useEffect(() => {
     if (!isEmployeesReady || !pendingSelfLinkRef.current) return;
-    const { empId, code } = pendingSelfLinkRef.current;
+    const { empId, code, openApply } = pendingSelfLinkRef.current;
     pendingSelfLinkRef.current = null;
 
     const result = authenticateEmployeeSelfByLink(empId, code, employees);
@@ -243,22 +287,29 @@ export default function App() {
       setIsAuthenticated(true);
       setSessionRole('employee_self');
       setSessionAccount(result.account);
-      if (typeof window !== 'undefined' && window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH) {
-        window.history.replaceState({ isEmployeeSelfPortal: true }, '', EMPLOYEE_SELF_PORTAL_PATH);
+      setSelfPortalInitialView(openApply ? 'applications' : 'checkin');
+      const targetPath = openApply ? EMPLOYEE_APPLY_PORTAL_PATH : EMPLOYEE_SELF_PORTAL_PATH;
+      if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+        window.history.replaceState({ isEmployeeSelfPortal: true }, '', targetPath);
       }
       showToast(`Signed in as ${result.account.name}.`, 'success');
     } else {
       if (!isAuthenticated && typeof window !== 'undefined' && window.location.pathname !== '/login') {
         window.history.replaceState({ isLoginPath: true }, '', '/login');
       }
-      showToast(result.error || 'Invalid employee check-in link.', 'error');
+      showToast(result.error || 'Invalid employee portal link.', 'error');
     }
   }, [isEmployeesReady, employees, isAuthenticated, showToast]);
 
-  // Cross-tab localStorage live sync (updates Admin counts immediately when an employee checks in on another tab)
+  // Cross-tab localStorage live sync
   useEffect(() => {
-    if (typeof window === 'undefined' || isSupabaseConfigured(integrationConfig)) return;
+    if (typeof window === 'undefined') return;
     const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === APPLICATIONS_STORAGE_KEY) {
+        setApplications(getLocalApplications());
+        return;
+      }
+      if (isSupabaseConfigured(integrationConfig)) return;
       if (event.key === 'workforce_attendance_v2') {
         setAttendanceRecords(getAttendanceRecords());
       } else if (event.key === 'workforce_employees_v2') {
@@ -333,8 +384,10 @@ export default function App() {
     if (typeof window === 'undefined') return;
 
     if (!isAuthenticated) {
-      const keepSharedCheckin = window.location.pathname === EMPLOYEE_SELF_PORTAL_PATH;
-      if (!pendingSelfLinkRef.current && !keepSharedCheckin && window.location.pathname !== '/login') {
+      const keepSharedPortal =
+        window.location.pathname === EMPLOYEE_SELF_PORTAL_PATH ||
+        window.location.pathname === EMPLOYEE_APPLY_PORTAL_PATH;
+      if (!pendingSelfLinkRef.current && !keepSharedPortal && window.location.pathname !== '/login') {
         window.history.replaceState({ isLoginPath: true }, '', '/login');
       }
     } else if (sessionRole === 'attendance_operator') {
@@ -342,7 +395,10 @@ export default function App() {
         window.history.replaceState({ isOperatorPortal: true }, '', OPERATOR_PORTAL_PATH);
       }
     } else if (sessionRole === 'employee_self') {
-      if (!pendingSelfLinkRef.current && window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH) {
+      const isValidSelfPath =
+        window.location.pathname === EMPLOYEE_SELF_PORTAL_PATH ||
+        window.location.pathname === EMPLOYEE_APPLY_PORTAL_PATH;
+      if (!pendingSelfLinkRef.current && !isValidSelfPath) {
         window.history.replaceState({ isEmployeeSelfPortal: true }, '', EMPLOYEE_SELF_PORTAL_PATH);
       }
     } else {
@@ -370,7 +426,8 @@ export default function App() {
       if (!isAuthenticated) {
         if (
           window.location.pathname !== '/login' &&
-          window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH
+          window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH &&
+          window.location.pathname !== EMPLOYEE_APPLY_PORTAL_PATH
         ) {
           window.history.replaceState({ isLoginPath: true }, '', '/login');
         }
@@ -385,7 +442,10 @@ export default function App() {
       }
 
       if (sessionRole === 'employee_self') {
-        if (window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH) {
+        if (
+          window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH &&
+          window.location.pathname !== EMPLOYEE_APPLY_PORTAL_PATH
+        ) {
           window.history.replaceState({ isEmployeeSelfPortal: true }, '', EMPLOYEE_SELF_PORTAL_PATH);
         }
         return;
@@ -439,10 +499,14 @@ export default function App() {
     }
 
     if (role === 'employee_self') {
+      const openedFromApply =
+        typeof window !== 'undefined' && isEmployeeApplyPortalPathname(window.location.pathname);
       setActiveTab('attendance');
       setSelectedSheetEmployeeId(null);
-      if (typeof window !== 'undefined' && window.location.pathname !== EMPLOYEE_SELF_PORTAL_PATH) {
-        window.history.replaceState({ isEmployeeSelfPortal: true }, '', EMPLOYEE_SELF_PORTAL_PATH);
+      setSelfPortalInitialView(openedFromApply ? 'applications' : 'checkin');
+      const targetPath = openedFromApply ? EMPLOYEE_APPLY_PORTAL_PATH : EMPLOYEE_SELF_PORTAL_PATH;
+      if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+        window.history.replaceState({ isEmployeeSelfPortal: true }, '', targetPath);
       }
       showToast(`Signed in as ${account.name}.`, 'success');
       return;
@@ -722,6 +786,97 @@ export default function App() {
     }
   };
 
+  // Application Handlers
+  const handleCreateApplication = async (newApp: EmployeeApplication) => {
+    setIsSavingApplication(true);
+    try {
+      const res = await upsertApplication(newApp, integrationConfig);
+      setApplications((prev) => [
+        res.application,
+        ...prev.filter((item) => item.id !== res.application.id),
+      ]);
+      setApplicationsSource(res.source);
+      showToast(`Application ${res.application.referenceNo} submitted!`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to submit application.',
+        'error'
+      );
+      throw err;
+    } finally {
+      setIsSavingApplication(false);
+    }
+  };
+
+  const handleReviewApplication = async (
+    application: EmployeeApplication,
+    status: 'Approved' | 'Rejected',
+    adminNote: string,
+    syncLeaveToAttendance: boolean
+  ) => {
+    setIsSavingApplication(true);
+    try {
+      const updatedApp: EmployeeApplication = {
+        ...application,
+        status,
+        adminNote,
+        reviewedAt: new Date().toISOString(),
+        reviewedBy: adminAccount.name,
+      };
+      const res = await upsertApplication(updatedApp, integrationConfig);
+      setApplications((prev) =>
+        prev.map((item) => (item.id === res.application.id ? res.application : item))
+      );
+      setApplicationsSource(res.source);
+
+      if (status === 'Approved' && syncLeaveToAttendance && application.type === 'leave') {
+        const leaveRecords = buildLeaveAttendanceRecordsFromApplication(res.application);
+        if (leaveRecords.length > 0) {
+          const usingSupabase = isSupabaseConfigured(integrationConfig);
+          const savedRows = usingSupabase
+            ? await upsertAttendanceInSupabase(leaveRecords, employees)
+            : leaveRecords;
+          const merged = mergeAttendanceRecords(attendanceRecords, savedRows);
+          setAttendanceRecords(merged);
+          if (!usingSupabase) {
+            saveAttendanceRecords(merged);
+          }
+          showToast(
+            `Approved & marked ${leaveRecords.length} day(s) as Leave in Daily Attendance.`,
+            'success'
+          );
+          return;
+        }
+      }
+
+      showToast(`Application ${application.referenceNo} ${status.toLowerCase()}.`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to update application status.',
+        'error'
+      );
+    } finally {
+      setIsSavingApplication(false);
+    }
+  };
+
+  const handleDeleteApplication = async (applicationId: string) => {
+    setIsSavingApplication(true);
+    try {
+      const res = await deleteApplication(applicationId, integrationConfig);
+      setApplications((prev) => prev.filter((item) => item.id !== applicationId));
+      setApplicationsSource(res.source);
+      showToast('Application removed.', 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to remove application.',
+        'error'
+      );
+    } finally {
+      setIsSavingApplication(false);
+    }
+  };
+
   const handleManualGoogleSheetsSync = async (
     recordsForDate: AttendanceRecord[],
     selectedDate: string
@@ -941,17 +1096,27 @@ export default function App() {
       );
     }
 
+    const myApps = applications
+      .filter((a) => a.employeeId === matchedEmployee.id)
+      .slice()
+      .sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''));
+
     return (
       <>
         <EmployeeSelfAttendancePortal
           employee={sanitizeSingleEmployeeForSelf(matchedEmployee)}
           todayAttendanceRecords={todayOnlyAttendance}
+          myApplications={myApps}
           companySettings={companySettings}
           todayDate={todayStr}
+          initialView={selfPortalInitialView}
           isSaving={isSavingAttendance}
+          isSavingApplication={isSavingApplication}
           onSaveSelfAttendance={async (rec, actionMessage) => {
             await handleSaveSingleAttendance(rec, actionMessage);
           }}
+          onSubmitApplication={handleCreateApplication}
+          onDeleteApplication={handleDeleteApplication}
           onLogout={handleLogout}
           showToast={showToast}
         />
@@ -969,7 +1134,9 @@ export default function App() {
       eligibleEmployeeIds.has(r.employeeId) &&
       (r.status === 'Present' || r.status === 'Late')
   ).length;
-  const unreadNotificationsCount = buildTodayNotifications(employees, attendanceRecords, companySettings).length;
+  const pendingApplicationsCount = computeApplicationCounts(applications).pending;
+  const unreadNotificationsCount =
+    buildTodayNotifications(employees, attendanceRecords, companySettings).length;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex font-sans text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-700 print:block print:bg-white print:min-h-0">
@@ -980,6 +1147,7 @@ export default function App() {
         employeeCount={employees.length}
         attendanceEligibleCount={attendanceEligibleEmployees.length}
         todayPresentCount={todayPresentCount}
+        pendingApplicationsCount={pendingApplicationsCount}
         companyName={companySettings.companyName}
         adminName={adminAccount.name}
         adminEmail={adminAccount.email}
@@ -994,6 +1162,7 @@ export default function App() {
           title={
             activeTab === 'dashboard' ? 'Dashboard Overview' :
             activeTab === 'attendance' ? 'Daily Attendance' :
+            activeTab === 'applications' ? 'Applications & Leave' :
             activeTab === 'employee-sheets' ? 'Employee Sheets' :
             activeTab === 'employees' ? 'Employee Directory' :
             activeTab === 'analytics' ? 'Analytics & Reports' : 'Settings'
@@ -1111,6 +1280,27 @@ export default function App() {
               onNavigateToEmployees={() => navigateToTab('employees')}
               showToast={showToast}
               adminName={adminAccount.name}
+            />
+          )}
+
+          {activeTab === 'applications' && (
+            <ApplicationsView
+              employees={employees}
+              applications={applications}
+              companySettings={companySettings}
+              applicationsSource={applicationsSource}
+              globalSearchQuery={searchQuery}
+              adminName={adminAccount.name}
+              isProcessing={isSavingApplication}
+              onCreateApplication={handleCreateApplication}
+              onReviewApplication={handleReviewApplication}
+              onDeleteApplication={handleDeleteApplication}
+              onUpdatePublicPortalUrl={(publicPortalUrl) => {
+                const updatedSettings = { ...companySettings, publicPortalUrl };
+                setCompanySettings(updatedSettings);
+                saveCompanySettings(updatedSettings);
+              }}
+              showToast={showToast}
             />
           )}
 

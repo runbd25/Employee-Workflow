@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   CalendarCheck,
   FileSpreadsheet,
+  FileText,
   Users,
   BarChart3,
   Settings,
@@ -18,6 +19,7 @@ interface SidebarProps {
   employeeCount: number;
   attendanceEligibleCount?: number;
   todayPresentCount: number;
+  pendingApplicationsCount?: number;
   companyName?: string;
   adminName?: string;
   adminEmail?: string;
@@ -32,6 +34,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   employeeCount,
   attendanceEligibleCount,
   todayPresentCount,
+  pendingApplicationsCount = 0,
   companyName = 'RunBD',
   adminName = 'RunBD Admin',
   adminEmail = 'admin@runbd',
@@ -53,6 +56,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Daily Attendance',
       icon: CalendarCheck,
       badge: `${todayPresentCount}/${dailyTotal}`,
+    },
+    {
+      id: 'applications',
+      label: 'Applications',
+      icon: FileText,
+      count: pendingApplicationsCount > 0 ? pendingApplicationsCount : undefined,
     },
     { id: 'employee-sheets', label: 'Employee Sheets', icon: FileSpreadsheet },
     { id: 'employees', label: 'Employee List', icon: Users, count: employeeCount },

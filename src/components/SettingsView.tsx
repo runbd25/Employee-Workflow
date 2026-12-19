@@ -42,6 +42,7 @@ import {
   isGoogleSheetsConfigured,
 } from '../services/integrations';
 import { testSupabaseConnection, SUPABASE_SCHEMA_SQL } from '../services/supabaseClient';
+import { APPLICATIONS_TABLE_SQL } from '../services/applications';
 import { GOOGLE_APPS_SCRIPT_SNIPPET } from '../services/googleSheets';
 
 interface SettingsViewProps {
@@ -449,11 +450,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="bg-slate-900 text-slate-100 rounded-lg p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-indigo-300">
-                  1. Supabase SQL Schema (employees &amp; attendance)
+                  1. Supabase SQL Schema (employees, attendance &amp; applications)
                 </span>
                 <button
                   type="button"
-                  onClick={() => handleCopySnippet('Supabase SQL', SUPABASE_SCHEMA_SQL)}
+                  onClick={() =>
+                    handleCopySnippet(
+                      'Supabase SQL',
+                      `${SUPABASE_SCHEMA_SQL}\n\n${APPLICATIONS_TABLE_SQL}`
+                    )
+                  }
                   className="text-[11px] bg-slate-800 hover:bg-slate-700 text-white px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Copy className="w-3 h-3" />
@@ -461,7 +467,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </div>
               <pre className="text-[11px] font-mono text-slate-300 overflow-x-auto max-h-48 leading-relaxed">
-                {SUPABASE_SCHEMA_SQL}
+                {`${SUPABASE_SCHEMA_SQL}\n\n${APPLICATIONS_TABLE_SQL}`}
               </pre>
             </div>
 

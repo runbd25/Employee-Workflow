@@ -87,3 +87,43 @@ export interface IntegrationConfig {
   googleSheetsWebhookUrl: string;
   lastGoogleSheetsSyncAt?: string;
 }
+
+export type ApplicationType =
+  | 'leave'
+  | 'late_explanation'
+  | 'work_from_home'
+  | 'early_departure'
+  | 'general';
+
+export type LeaveSubtype = 'Casual' | 'Sick' | 'Annual' | 'Emergency' | 'Unpaid';
+
+export type ApplicationLanguage = 'bn' | 'en';
+
+export type ApplicationStatus = 'Pending' | 'Approved' | 'Rejected';
+
+export interface EmployeeApplication {
+  id: string;
+  referenceNo: string;
+  employeeId: string;
+  employeeName: string;
+  employeeRole: string;
+  employeeDepartment: string;
+  employeeEmail?: string;
+  employeePhone?: string;
+  type: ApplicationType;
+  leaveSubtype?: LeaveSubtype;
+  language: ApplicationLanguage;
+  subject: string;
+  body: string;
+  fromDate: string; // YYYY-MM-DD
+  toDate: string;   // YYYY-MM-DD
+  totalDays: number;
+  handoverNote?: string;
+  emergencyContact?: string;
+  status: ApplicationStatus;
+  adminNote?: string;
+  submittedAt: string; // ISO string
+  reviewedAt?: string; // ISO string
+  reviewedBy?: string;
+}
+

@@ -3,6 +3,7 @@ import { UserRole } from '../types';
 export type AppTab =
   | 'dashboard'
   | 'attendance'
+  | 'applications'
   | 'employee-sheets'
   | 'employees'
   | 'analytics'
@@ -10,6 +11,7 @@ export type AppTab =
 
 export const OPERATOR_PORTAL_PATH = '/attendance-portal';
 export const EMPLOYEE_SELF_PORTAL_PATH = '/checkin';
+export const EMPLOYEE_APPLY_PORTAL_PATH = '/apply';
 export const LEGACY_EMPLOYEE_SELF_PORTAL_PATH = '/my-attendance';
 
 export interface ParsedAppRoute {
@@ -22,6 +24,7 @@ export interface ParsedAppRoute {
 export const TAB_ROUTE_PATHS: Record<AppTab, string> = {
   dashboard: '/dashboard',
   attendance: '/daily-attendance',
+  applications: '/applications',
   'employee-sheets': '/employee-sheets',
   employees: '/employee-list',
   analytics: '/analytics',
@@ -31,6 +34,7 @@ export const TAB_ROUTE_PATHS: Record<AppTab, string> = {
 const TAB_PAGE_TITLES: Record<AppTab, string> = {
   dashboard: 'Dashboard Overview',
   attendance: 'Daily Attendance',
+  applications: 'Applications & Leave',
   'employee-sheets': 'Employee Sheets',
   employees: 'Employee List',
   analytics: 'Analytics & Reports',
@@ -76,6 +80,14 @@ export function parsePathname(rawPathname: string): ParsedAppRoute {
       tab: 'attendance',
       isLoginPath: false,
       needsCanonicalReplace: normalized !== '/daily-attendance',
+    };
+  }
+
+  if (lower === '/applications' || lower === '/leave-applications') {
+    return {
+      tab: 'applications',
+      isLoginPath: false,
+      needsCanonicalReplace: normalized !== '/applications',
     };
   }
 
@@ -150,20 +162,34 @@ export function isOperatorPortalPathname(rawPathname: string): boolean {
   return normalized === OPERATOR_PORTAL_PATH;
 }
 
+export function isEmployeeApplyPortalPathname(rawPathname: string): boolean {
+  const normalized = normalizePathname(rawPathname).toLowerCase();
+  return (
+    normalized === EMPLOYEE_APPLY_PORTAL_PATH ||
+    normalized.startsWith(`${EMPLOYEE_APPLY_PORTAL_PATH}/`)
+  );
+}
+
 export function isEmployeeSelfPortalPathname(rawPathname: string): boolean {
   const normalized = normalizePathname(rawPathname).toLowerCase();
   return (
     normalized === EMPLOYEE_SELF_PORTAL_PATH ||
     normalized.startsWith(`${EMPLOYEE_SELF_PORTAL_PATH}/`) ||
-    normalized === LEGACY_EMPLOYEE_SELF_PORTAL_PATH
+    normalized === LEGACY_EMPLOYEE_SELF_PORTAL_PATH ||
+    isEmployeeApplyPortalPathname(rawPathname)
   );
 }
 
 export function parseEmployeeSelfSlug(rawPathname: string): string | null {
   const normalized = normalizePathname(rawPathname);
   const lower = normalized.toLowerCase();
-  if (!lower.startsWith(`${EMPLOYEE_SELF_PORTAL_PATH}/`)) return null;
-  const rawSlug = normalized.slice(EMPLOYEE_SELF_PORTAL_PATH.length + 1).split('/')[0] || '';
+  const basePrefix = lower.startsWith(`${EMPLOYEE_APPLY_PORTAL_PATH}/`)
+    ? `${EMPLOYEE_APPLY_PORTAL_PATH}/`
+    : lower.startsWith(`${EMPLOYEE_SELF_PORTAL_PATH}/`)
+      ? `${EMPLOYEE_SELF_PORTAL_PATH}/`
+      : null;
+  if (!basePrefix) return null;
+  const rawSlug = normalized.slice(basePrefix.length).split('/')[0] || '';
   if (!rawSlug) return null;
   try {
     return decodeURIComponent(rawSlug).trim() || null;

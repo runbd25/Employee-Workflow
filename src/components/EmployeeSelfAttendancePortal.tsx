@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   AttendanceRecord,
   CompanySettings,
+  EmployeeApplication,
   SelfEmployeeProfile,
 } from '../types';
 import {
@@ -12,6 +13,9 @@ import {
   Loader2,
   CalendarDays,
   FileText,
+  Plus,
+  Eye,
+  ArrowLeft,
 } from 'lucide-react';
 import {
   evaluateCheckInStatus,
@@ -19,15 +23,27 @@ import {
   formatTime12Hour,
   validateEmployeeSelfSubmission,
 } from '../utils/attendanceUtils';
+import {
+  formatApplicationDateRange,
+  getApplicationTypeLabel,
+  getLeaveSubtypeLabel,
+} from '../utils/applicationUtils';
 import { EmployeeAvatar } from './EmployeeAvatar';
+import { ApplicationComposer } from './ApplicationComposer';
+import { ApplicationDetailModal } from './ApplicationDetailModal';
 
 interface EmployeeSelfAttendancePortalProps {
   employee: SelfEmployeeProfile;
   todayAttendanceRecords: AttendanceRecord[];
+  myApplications?: EmployeeApplication[];
   companySettings: CompanySettings;
   todayDate: string;
+  initialView?: 'checkin' | 'applications';
   isSaving?: boolean;
+  isSavingApplication?: boolean;
   onSaveSelfAttendance: (record: AttendanceRecord, actionMessage?: string) => Promise<void> | void;
+  onSubmitApplication?: (application: EmployeeApplication) => Promise<void> | void;
+  onDeleteApplication?: (applicationId: string) => Promise<void> | void;
   onLogout: () => void;
   showToast: (message: string, type?: 'success' | 'error') => void;
 }
@@ -47,16 +63,31 @@ function formatLiveClockFromDate(date: Date): string {
 export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortalProps> = ({
   employee,
   todayAttendanceRecords,
+  myApplications = [],
   companySettings,
   todayDate,
+  initialView = 'checkin',
   isSaving = false,
+  isSavingApplication = false,
   onSaveSelfAttendance,
+  onSubmitApplication,
+  onDeleteApplication,
   onLogout,
   showToast,
 }) => {
+  const [portalView, setPortalView] = useState<'checkin' | 'applications'>(initialView);
+  const [showWriter, setShowWriter] = useState<boolean>(initialView === 'applications');
+  const [selectedApp, setSelectedApp] = useState<EmployeeApplication | null>(null);
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [noteInput, setNoteInput] = useState<string>('');
   const [isLeaveRequest, setIsLeaveRequest] = useState<boolean>(false);
+
+  useEffect(() => {
+    setPortalView(initialView);
+    if (initialView === 'applications') {
+      setShowWriter(true);
+    }
+  }, [initialView]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -212,7 +243,172 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5">
+      <main
+        className={`flex-1 w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-5 ${
+          portalView === 'applications' && showWriter ? 'max-w-6xl' : 'max-w-xl'
+        }`}
+      >
+        {/* Portal Top Tabs */}
+        <div className="flex items-center gap-1.5 p-1 bg-white border border-slate-200/80 rounded-xl shadow-xs max-w-xl mx-auto">
+          <button
+            type="button"
+            onClick={() => setPortalView('checkin')}
+            className={`flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              portalView === 'checkin'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Daily Check-In</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPortalView('applications')}
+            className={`flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              portalView === 'applications'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Leave &amp; Applications</span>
+            {myApplications.length > 0 && (
+              <span
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md tabular-nums ${
+                  portalView === 'applications'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-indigo-50 text-indigo-700'
+                }`}
+              >
+                {myApplications.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {portalView === 'applications' ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+                  {showWriter ? 'Write Leave / Official Application' : 'My Applications'}
+                </h1>
+                <p className="text-xs text-slate-500">
+                  {showWriter
+                    ? 'বাংলা বা ইংরেজিতে সরাসরি ছুটির আবেদন লিখুন এবং সাবমিট করুন'
+                    : `${employee.name} · ${employee.role} (${employee.department})`}
+                </p>
+              </div>
+              {showWriter ? (
+                myApplications.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowWriter(false)}
+                    className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>My Applications ({myApplications.length})</span>
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowWriter(true)}
+                  className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>New Application</span>
+                </button>
+              )}
+            </div>
+
+            {showWriter ? (
+              <ApplicationComposer
+                fixedEmployee={employee}
+                companyName={companySettings.companyName}
+                existingCount={myApplications.length}
+                initialLanguage="bn"
+                isSubmitting={isSavingApplication}
+                onCancel={myApplications.length > 0 ? () => setShowWriter(false) : undefined}
+                onSubmit={async (newApp) => {
+                  await onSubmitApplication?.(newApp);
+                  setShowWriter(false);
+                }}
+              />
+            ) : (
+              <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden divide-y divide-slate-100">
+                {myApplications.length === 0 ? (
+                  <div className="p-8 text-center space-y-3">
+                    <FileText className="w-8 h-8 text-indigo-500 mx-auto" />
+                    <p className="text-sm font-semibold text-slate-900">
+                      No applications submitted yet
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowWriter(true)}
+                      className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Write Leave Application</span>
+                    </button>
+                  </div>
+                ) : (
+                  myApplications.map((app) => {
+                    const statusStyle =
+                      app.status === 'Approved'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : app.status === 'Rejected'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200';
+                    return (
+                      <div
+                        key={app.id}
+                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${statusStyle}`}
+                            >
+                              {app.status}
+                            </span>
+                            <span className="text-[11px] font-medium text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">
+                              {getApplicationTypeLabel(app.type, app.language)}
+                              {app.type === 'leave' && app.leaveSubtype
+                                ? ` · ${getLeaveSubtypeLabel(app.leaveSubtype, app.language)}`
+                                : ''}
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-400">
+                              {app.referenceNo}
+                            </span>
+                          </div>
+                          <p className="text-sm font-semibold text-slate-900 truncate">
+                            {app.subject}
+                          </p>
+                          <p className="text-xs text-slate-500 tabular-nums">
+                            {formatApplicationDateRange(app.fromDate, app.toDate, app.language)} (
+                            {app.totalDays} {app.language === 'bn' ? 'দিন' : app.totalDays === 1 ? 'day' : 'days'})
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setSelectedApp(app)}
+                          className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-end sm:self-center shrink-0"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>View Letter</span>
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+        <>
         {/* Clean Employee Identity Strip */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
           <div className="flex items-center gap-3.5">
@@ -474,7 +670,20 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
             </div>
           )}
         </div>
+        </>
+        )}
       </main>
+
+      <ApplicationDetailModal
+        application={selectedApp}
+        isOpen={Boolean(selectedApp)}
+        onClose={() => setSelectedApp(null)}
+        companyName={companySettings.companyName}
+        isAdmin={false}
+        isProcessing={isSavingApplication}
+        onDelete={onDeleteApplication}
+        showToast={showToast}
+      />
     </div>
   );
 };

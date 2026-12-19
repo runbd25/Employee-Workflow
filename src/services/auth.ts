@@ -165,6 +165,28 @@ export function buildSharedCheckInPortalUrl(origin?: string): string {
   return `${normalizePublicPortalOrigin(origin)}/checkin`;
 }
 
+export function buildEmployeeApplyPath(employeeId: string, employeeName?: string): string {
+  const cleanId = (employeeId || '').trim();
+  const pin = computeEmployeeAccessCode(cleanId);
+  const pathSegment = employeeName?.trim()
+    ? encodeURIComponent(slugifyEmployeeName(employeeName))
+    : encodeURIComponent(cleanId);
+  return `/apply/${pathSegment}?pin=${encodeURIComponent(pin)}`;
+}
+
+export function buildEmployeeApplyUrl(
+  employeeId: string,
+  origin?: string,
+  employeeName?: string
+): string {
+  const baseOrigin = normalizePublicPortalOrigin(origin);
+  return `${baseOrigin}${buildEmployeeApplyPath(employeeId, employeeName)}`;
+}
+
+export function buildSharedApplyPortalUrl(origin?: string): string {
+  return `${normalizePublicPortalOrigin(origin)}/apply`;
+}
+
 export function verifyEmployeeSelfAccess(
   employeeIdOrSlug: string,
   accessCode: string,
