@@ -5,8 +5,10 @@ import {
   AttendanceStatus,
   CompanySettings,
   Department,
+  Employee,
   EmployeeApplication,
   OperatorEmployee,
+  SalaryPayment,
 } from '../types';
 import {
   Calendar,
@@ -27,6 +29,7 @@ import {
   ShieldCheck,
   UserX,
   Users,
+  Wallet,
   X,
   XCircle,
 } from 'lucide-react';
@@ -64,12 +67,15 @@ import {
 import { normalizePublicPortalOrigin } from '../services/auth';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { ApplicationDetailModal } from './ApplicationDetailModal';
+import { SalaryView } from './SalaryView';
 
 interface OperatorAttendancePortalProps {
   employees: OperatorEmployee[];
+  salaryEmployees?: Employee[];
   departments: Department[];
   todayAttendanceRecords: AttendanceRecord[];
   applications?: EmployeeApplication[];
+  salaryPayments?: SalaryPayment[];
   companySettings: CompanySettings;
   todayDate: string;
   operatorName: string;
@@ -77,6 +83,7 @@ interface OperatorAttendancePortalProps {
   isLoadingData?: boolean;
   isSaving?: boolean;
   isSavingApplication?: boolean;
+  isSavingSalary?: boolean;
   onSubmitAttendance: (
     dateRecords: AttendanceRecord[],
     selectedDate: string
@@ -92,6 +99,8 @@ interface OperatorAttendancePortalProps {
     adminNote: string,
     syncLeaveToAttendance: boolean
   ) => Promise<void> | void;
+  onSaveSalaryPayment?: (payment: SalaryPayment, isEdit: boolean) => Promise<void> | void;
+  onDeleteSalaryPayment?: (paymentId: string) => Promise<void> | void;
   onLogout: () => void;
   showToast: (message: string, type?: 'success' | 'error') => void;
 }
@@ -115,9 +124,11 @@ function formatImageTimestamp(date: Date): string {
 
 export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> = ({
   employees,
+  salaryEmployees = [],
   departments,
   todayAttendanceRecords,
   applications = [],
+  salaryPayments = [],
   companySettings,
   todayDate,
   operatorName,
@@ -125,14 +136,18 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
   isLoadingData = false,
   isSaving = false,
   isSavingApplication = false,
+  isSavingSalary = false,
   onSubmitAttendance,
   onSaveSingleAttendance,
   onCheckOutRecord,
   onReviewApplication,
+  onSaveSalaryPayment,
+  onDeleteSalaryPayment,
   onLogout,
   showToast,
 }) => {
-  const [activeView, setActiveView] = useState<'attendance' | 'applications'>('attendance');
+  const [activeView, setActiveView] = useState<'attendance' | 'applications' | 'salary'>('attendance');
+  const [selectedSalaryEmployeeId, setSelectedSalaryEmployeeId] = useState<string | null>(null);
   const [appSearchQuery, setAppSearchQuery] = useState<string>('');
   const [appStatusFilter, setAppStatusFilter] = useState<'All' | ApplicationStatus>('All');
   const [selectedApplication, setSelectedApplication] = useState<EmployeeApplication | null>(null);
@@ -792,12 +807,12 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
       </header>
 
       <main className="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5">
-        {/* Operator Portal Section Switcher (Strictly Daily Attendance + Applications Review only) */}
-        <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200/80 rounded-xl shadow-xs">
+        {/* Operator Portal Section Switcher (Daily Attendance + Applications + Salary & Payouts) */}
+        <div className="flex flex-wrap sm:inline-flex items-center gap-1 p-1 bg-white border border-slate-200/80 rounded-xl shadow-xs">
           <button
             type="button"
             onClick={() => setActiveView('attendance')}
-            className={`h-9 px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+            className={`h-9 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               activeView === 'attendance'
                 ? 'bg-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -809,7 +824,7 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
           <button
             type="button"
             onClick={() => setActiveView('applications')}
-            className={`h-9 px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+            className={`h-9 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               activeView === 'applications'
                 ? 'bg-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -829,9 +844,40 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
               </span>
             )}
           </button>
+          {onSaveSalaryPayment && onDeleteSalaryPayment && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveView('salary');
+                setSelectedSalaryEmployeeId(null);
+              }}
+              className={`h-9 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                activeView === 'salary'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              <span>Salary &amp; Payouts</span>
+            </button>
+          )}
         </div>
 
-        {activeView === 'applications' ? (
+        {activeView === 'salary' && onSaveSalaryPayment && onDeleteSalaryPayment ? (
+          <SalaryView
+            embedded
+            employees={salaryEmployees}
+            salaryPayments={salaryPayments}
+            companySettings={companySettings}
+            selectedEmployeeId={selectedSalaryEmployeeId}
+            onSelectEmployeeId={setSelectedSalaryEmployeeId}
+            adminName={operatorName}
+            isSaving={isSavingSalary}
+            onSavePayment={onSaveSalaryPayment}
+            onDeletePayment={onDeleteSalaryPayment}
+            showToast={showToast}
+          />
+        ) : activeView === 'applications' ? (
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
               <div className="space-y-1">

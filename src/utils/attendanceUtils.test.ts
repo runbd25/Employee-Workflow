@@ -20,6 +20,7 @@ import {
   buildSingleEmployeeSheetCsvContent,
   getDailyAttendanceEmployees,
   sanitizeEmployeesForOperator,
+  sanitizeEmployeesForSalary,
   filterOperatorSubmittableRecords,
   sanitizeSingleEmployeeForSelf,
   validateEmployeeSelfSubmission,
@@ -600,6 +601,18 @@ test('sanitizeEmployeesForOperator removes private HR fields and excludes Inacti
   assert.equal(opReport.totalStaff, 1);
   assert.equal(opReport.presentCount, 1);
   assert.equal(opReport.rows[0].employeeName, 'Ayesha Rahman');
+
+  // Salary-scoped sanitizer keeps payout fields while clearing unrelated HR PII
+  const salarySanitized = sanitizeEmployeesForSalary(sensitiveTeam);
+  assert.equal(salarySanitized.length, 2);
+  assert.equal(salarySanitized[0].salary, 65000);
+  assert.equal(salarySanitized[0].phone, '+8801700000001');
+  assert.equal(salarySanitized[0].nid, '');
+  assert.equal(salarySanitized[0].fatherName, '');
+  assert.equal(salarySanitized[0].motherName, '');
+  assert.equal(salarySanitized[0].email, '');
+  assert.equal(salarySanitized[0].address, '');
+  assert.equal(salarySanitized[0].hiredDate, '');
 });
 
 test('filterOperatorSubmittableRecords blocks edits to saved records while allowing new entries and open punch-out', () => {

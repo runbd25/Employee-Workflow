@@ -134,6 +134,30 @@ export function sanitizeEmployeesForOperator(employees: Employee[]): OperatorEmp
 }
 
 /**
+ * Strips unrelated personal HR fields (NID, parents' names, email, address, hiredDate)
+ * while retaining salary, phone (for MFS prefill / WhatsApp receipts), and status so the
+ * Attendance Manager can manage salary installments inside the Attendance Portal.
+ */
+export function sanitizeEmployeesForSalary(employees: Employee[]): Employee[] {
+  return employees.map((emp) => ({
+    id: emp.id,
+    name: emp.name,
+    fatherName: '',
+    motherName: '',
+    nid: '',
+    role: emp.role,
+    department: emp.department,
+    email: '',
+    phone: emp.phone || '',
+    hiredDate: '',
+    salary: emp.salary,
+    address: '',
+    status: emp.status,
+    avatarUrl: emp.avatarUrl || '',
+  }));
+}
+
+/**
  * Enforces read-only protection on already-saved attendance records for the Attendance Officer.
  * Allows:
  *  - New records for todayDate that do not exist yet in existingRecords.

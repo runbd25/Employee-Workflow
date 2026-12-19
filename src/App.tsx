@@ -97,6 +97,7 @@ import {
   buildEmployeesCsvContent,
   getDailyAttendanceEmployees,
   sanitizeEmployeesForOperator,
+  sanitizeEmployeesForSalary,
   filterOperatorSubmittableRecords,
   sanitizeSingleEmployeeForSelf,
   validateEmployeeSelfSubmission,
@@ -293,9 +294,9 @@ export default function App() {
     void loadWorkspaceData(integrationConfig);
   }, [integrationConfig, loadWorkspaceData]);
 
-  // Strict role isolation: only load salary records for authenticated Admin sessions
+  // Role isolation: load salary records only for Admin & Attendance Manager (blocked for employee_self)
   useEffect(() => {
-    if (!isAuthenticated || sessionRole !== 'admin') {
+    if (!isAuthenticated || (sessionRole !== 'admin' && sessionRole !== 'attendance_operator')) {
       setSalaryPayments([]);
       return;
     }
@@ -354,7 +355,9 @@ export default function App() {
         return;
       }
       if (event.key === SALARY_PAYMENTS_STORAGE_KEY) {
-        setSalaryPayments(getLocalSalaryPayments());
+        if (sessionRole === 'admin' || sessionRole === 'attendance_operator') {
+          setSalaryPayments(getLocalSalaryPayments());
+        }
         return;
       }
       if (isSupabaseConfigured(integrationConfig)) return;
@@ -370,7 +373,7 @@ export default function App() {
     };
     window.addEventListener('storage', handleStorageChange);
     return () => window.removeEventListener('storage', handleStorageChange);
-  }, [integrationConfig]);
+  }, [integrationConfig, sessionRole]);
 
   // Real-time Supabase subscriptions for employees and attendance
   useEffect(() => {
@@ -957,7 +960,7 @@ export default function App() {
     }
   };
 
-  // Salary Payment Handlers (Admin-only)
+  // Salary Payment Handlers (Admin & Attendance Manager)
   const handleSaveSalaryPayment = async (payment: SalaryPayment, isEdit: boolean) => {
     setIsSavingSalary(true);
     try {
@@ -1160,15 +1163,18 @@ export default function App() {
 
   if (sessionRole === 'attendance_operator') {
     const operatorEmployees = sanitizeEmployeesForOperator(employees);
+    const salaryEmployees = sanitizeEmployeesForSalary(employees);
     const todayOnlyAttendance = attendanceRecords.filter((r) => r.date === todayStr);
 
     return (
       <>
         <OperatorAttendancePortal
           employees={operatorEmployees}
+          salaryEmployees={salaryEmployees}
           departments={departments}
           todayAttendanceRecords={todayOnlyAttendance}
           applications={applications}
+          salaryPayments={salaryPayments}
           companySettings={companySettings}
           todayDate={todayStr}
           operatorName={sessionAccount.name}
@@ -1176,10 +1182,13 @@ export default function App() {
           isLoadingData={isLoadingData}
           isSaving={isSavingAttendance}
           isSavingApplication={isSavingApplication}
+          isSavingSalary={isSavingSalary}
           onSubmitAttendance={handleSaveAttendance}
           onSaveSingleAttendance={handleSaveSingleAttendance}
           onCheckOutRecord={handleCheckOutRecord}
           onReviewApplication={handleReviewApplication}
+          onSaveSalaryPayment={handleSaveSalaryPayment}
+          onDeleteSalaryPayment={handleDeleteSalaryPayment}
           onLogout={handleLogout}
           showToast={showToast}
         />

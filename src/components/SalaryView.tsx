@@ -59,6 +59,7 @@ interface SalaryViewProps {
   onSavePayment: (payment: SalaryPayment, isEdit: boolean) => Promise<void> | void;
   onDeletePayment: (paymentId: string) => Promise<void> | void;
   showToast: (message: string, type?: 'success' | 'error') => void;
+  embedded?: boolean;
 }
 
 export const SalaryView: React.FC<SalaryViewProps> = ({
@@ -73,6 +74,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
   onSavePayment,
   onDeletePayment,
   showToast,
+  embedded = false,
 }) => {
   const [salaryMonth, setSalaryMonth] = useState<string>(() => getCurrentSalaryMonth());
   const [activeSection, setActiveSection] = useState<'employees' | 'history'>('employees');
@@ -248,7 +250,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
     );
 
     return (
-      <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5 sm:space-y-6">
+      <div className={embedded ? 'space-y-5 sm:space-y-6' : 'p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5 sm:space-y-6'}>
         {/* Back + Actions Header */}
         <div className="space-y-3 pb-5 border-b border-slate-200/80 print:border-slate-300">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -584,7 +586,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
 
   // MAIN SALARY & PAYOUTS OVERVIEW (/salary)
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5 sm:space-y-6">
+    <div className={embedded ? 'space-y-5 sm:space-y-6' : 'p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5 sm:space-y-6'}>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200/80">
         <div className="space-y-1">
