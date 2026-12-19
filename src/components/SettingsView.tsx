@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   LogOut,
   UserCheck,
+  MessageCircle,
 } from 'lucide-react';
 import {
   FIXED_OPERATOR_USERNAME,
@@ -30,6 +31,7 @@ import {
   normalizePublicPortalOrigin,
 } from '../services/auth';
 import { calculateShiftMetrics, formatTime12Hour } from '../utils/attendanceUtils';
+import { DEFAULT_APPLICATION_WHATSAPP_NUMBER } from '../utils/applicationUtils';
 import {
   DEFAULT_SUPABASE_URL,
   DEFAULT_SUPABASE_ANON_KEY,
@@ -118,6 +120,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const nextSettings: CompanySettings = {
       ...formData,
       publicPortalUrl: normalizedPortalUrl,
+      applicationWhatsAppNumber:
+        (formData.applicationWhatsAppNumber || '').trim() || DEFAULT_APPLICATION_WHATSAPP_NUMBER,
       lateGraceMinutes: Math.max(0, Number(formData.lateGraceMinutes) || 0),
     };
     setFormData(nextSettings);
@@ -546,6 +550,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
               <p className="text-[11px] text-slate-500">
                 All staff check-in links use this domain (default: {DEFAULT_PUBLIC_PORTAL_ORIGIN}/checkin/...)
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="application-whatsapp-number"
+                className="text-xs font-semibold text-slate-600 block"
+              >
+                WhatsApp Number for Application Notifications
+              </label>
+              <div className="relative">
+                <MessageCircle className="w-3.5 h-3.5 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="application-whatsapp-number"
+                  type="tel"
+                  placeholder={DEFAULT_APPLICATION_WHATSAPP_NUMBER}
+                  value={formData.applicationWhatsAppNumber ?? DEFAULT_APPLICATION_WHATSAPP_NUMBER}
+                  onChange={(e) =>
+                    setFormData({ ...formData, applicationWhatsAppNumber: e.target.value })
+                  }
+                  className="w-full h-9 bg-slate-50 border border-slate-200 focus:border-emerald-500 focus:bg-white text-xs sm:text-sm font-mono tabular-nums text-slate-900 rounded-lg pl-8 pr-3 outline-none transition-colors"
+                />
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Receives instant WhatsApp notification links whenever an employee submits an application
               </p>
             </div>
 

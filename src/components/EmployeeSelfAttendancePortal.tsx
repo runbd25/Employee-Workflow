@@ -16,6 +16,10 @@ import {
   Plus,
   Eye,
   ArrowLeft,
+  MessageCircle,
+  Copy,
+  Check,
+  X,
 } from 'lucide-react';
 import {
   evaluateCheckInStatus,
@@ -24,13 +28,17 @@ import {
   validateEmployeeSelfSubmission,
 } from '../utils/attendanceUtils';
 import {
+  DEFAULT_APPLICATION_WHATSAPP_NUMBER,
+  buildApplicationWhatsAppUrl,
   formatApplicationDateRange,
+  formatApplicationWhatsAppMessage,
   getApplicationTypeLabel,
   getLeaveSubtypeLabel,
 } from '../utils/applicationUtils';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { ApplicationComposer } from './ApplicationComposer';
 import { ApplicationDetailModal } from './ApplicationDetailModal';
+import { normalizePublicPortalOrigin } from '../services/auth';
 
 interface EmployeeSelfAttendancePortalProps {
   employee: SelfEmployeeProfile;
@@ -78,9 +86,15 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
   const [portalView, setPortalView] = useState<'checkin' | 'applications'>(initialView);
   const [showWriter, setShowWriter] = useState<boolean>(initialView === 'applications');
   const [selectedApp, setSelectedApp] = useState<EmployeeApplication | null>(null);
+  const [lastSubmittedApp, setLastSubmittedApp] = useState<EmployeeApplication | null>(null);
+  const [copiedWaAlert, setCopiedWaAlert] = useState<boolean>(false);
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [noteInput, setNoteInput] = useState<string>('');
   const [isLeaveRequest, setIsLeaveRequest] = useState<boolean>(false);
+
+  const whatsappNumber =
+    (companySettings.applicationWhatsAppNumber || '').trim() || DEFAULT_APPLICATION_WHATSAPP_NUMBER;
+  const portalOrigin = normalizePublicPortalOrigin(companySettings.publicPortalUrl);
 
   useEffect(() => {
     setPortalView(initialView);
@@ -333,10 +347,88 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
                 onCancel={myApplications.length > 0 ? () => setShowWriter(false) : undefined}
                 onSubmit={async (newApp) => {
                   await onSubmitApplication?.(newApp);
+                  setLastSubmittedApp(newApp);
                   setShowWriter(false);
                 }}
               />
             ) : (
+              <div className="space-y-4">
+                {lastSubmittedApp && (
+                  <div
+                    role="status"
+                    className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-sm font-bold text-emerald-950">
+                            আবেদন সফলভাবে জমা হয়েছে! ({lastSubmittedApp.referenceNo})
+                          </p>
+                          <p className="text-xs text-emerald-800">
+                            নিচের বাটনে ক্লিক করে সরাসরি হোয়াটসঅ্যাপে (
+                            <span className="font-mono font-semibold tabular-nums">
+                              {whatsappNumber}
+                            </span>
+                            ) নোটিফিকেশন পাঠিয়ে দিন।
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLastSubmittedApp(null)}
+                        aria-label="Close submission alert"
+                        className="w-7 h-7 rounded-lg border border-emerald-200 bg-white hover:bg-emerald-100 text-emerald-700 flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={buildApplicationWhatsAppUrl(
+                          lastSubmittedApp,
+                          whatsappNumber,
+                          companySettings.companyName,
+                          portalOrigin
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        <span>হোয়াটসঅ্যাপে নোটিফিকেশন পাঠান</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(
+                              formatApplicationWhatsAppMessage(
+                                lastSubmittedApp,
+                                companySettings.companyName,
+                                portalOrigin
+                              )
+                            );
+                            setCopiedWaAlert(true);
+                            setTimeout(() => setCopiedWaAlert(false), 2500);
+                            showToast('WhatsApp alert message copied!', 'success');
+                          } catch {
+                            showToast('Unable to copy alert message.', 'error');
+                          }
+                        }}
+                        className="h-9 px-3 rounded-lg border border-emerald-200 bg-white hover:bg-emerald-100 text-emerald-800 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        {copiedWaAlert ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedWaAlert ? 'Copied!' : 'Copy Alert'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
               <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden divide-y divide-slate-100">
                 {myApplications.length === 0 ? (
                   <div className="p-8 text-center space-y-3">
@@ -404,6 +496,7 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
                     );
                   })
                 )}
+              </div>
               </div>
             )}
           </div>
@@ -680,6 +773,8 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
         onClose={() => setSelectedApp(null)}
         companyName={companySettings.companyName}
         isAdmin={false}
+        whatsappNumber={whatsappNumber}
+        portalOrigin={portalOrigin}
         isProcessing={isSavingApplication}
         onDelete={onDeleteApplication}
         showToast={showToast}

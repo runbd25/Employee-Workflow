@@ -82,6 +82,9 @@ export const getCompanySettings = (): CompanySettings => {
     if (!merged.publicPortalUrl || !merged.publicPortalUrl.trim()) {
       merged.publicPortalUrl = INITIAL_SETTINGS.publicPortalUrl;
     }
+    if (!merged.applicationWhatsAppNumber || !merged.applicationWhatsAppNumber.trim()) {
+      merged.applicationWhatsAppNumber = INITIAL_SETTINGS.applicationWhatsAppNumber;
+    }
     return merged;
   } catch {
     return INITIAL_SETTINGS;

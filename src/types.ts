@@ -41,6 +41,7 @@ export interface Department {
 export interface CompanySettings {
   companyName: string;
   publicPortalUrl?: string; // e.g. https://staff.runbd.org
+  applicationWhatsAppNumber?: string; // e.g. +8801911334428
   workStartTime: string; // HH:mm (e.g. 10:00)
   workEndTime: string;   // HH:mm (e.g. 19:00)
   lateGraceMinutes: number; // configurable grace minutes after workStartTime

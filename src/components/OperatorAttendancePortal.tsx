@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ApplicationStatus,
   AttendanceRecord,
   AttendanceStatus,
   CompanySettings,
   Department,
+  EmployeeApplication,
   OperatorEmployee,
 } from '../types';
 import {
@@ -12,17 +14,21 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Eye,
+  FileText,
   ImageDown,
   Loader2,
   Lock,
   LogIn,
   LogOut,
+  MessageCircle,
   Search,
   Send,
   ShieldCheck,
   UserX,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   AttendanceFilterStatus,
@@ -46,18 +52,31 @@ import {
   downloadDataUrlFile,
   generateDailyReportPngBlob,
 } from '../utils/reportImageUtils';
+import {
+  DEFAULT_APPLICATION_WHATSAPP_NUMBER,
+  buildApplicationWhatsAppUrl,
+  computeApplicationCounts,
+  filterApplications,
+  formatApplicationDateRange,
+  getApplicationTypeLabel,
+  getLeaveSubtypeLabel,
+} from '../utils/applicationUtils';
+import { normalizePublicPortalOrigin } from '../services/auth';
 import { EmployeeAvatar } from './EmployeeAvatar';
+import { ApplicationDetailModal } from './ApplicationDetailModal';
 
 interface OperatorAttendancePortalProps {
   employees: OperatorEmployee[];
   departments: Department[];
   todayAttendanceRecords: AttendanceRecord[];
+  applications?: EmployeeApplication[];
   companySettings: CompanySettings;
   todayDate: string;
   operatorName: string;
   operatorEmail: string;
   isLoadingData?: boolean;
   isSaving?: boolean;
+  isSavingApplication?: boolean;
   onSubmitAttendance: (
     dateRecords: AttendanceRecord[],
     selectedDate: string
@@ -67,6 +86,12 @@ interface OperatorAttendancePortalProps {
     actionMessage?: string
   ) => Promise<void> | void;
   onCheckOutRecord: (record: AttendanceRecord) => Promise<void> | void;
+  onReviewApplication?: (
+    application: EmployeeApplication,
+    status: 'Approved' | 'Rejected',
+    adminNote: string,
+    syncLeaveToAttendance: boolean
+  ) => Promise<void> | void;
   onLogout: () => void;
   showToast: (message: string, type?: 'success' | 'error') => void;
 }
@@ -92,18 +117,25 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
   employees,
   departments,
   todayAttendanceRecords,
+  applications = [],
   companySettings,
   todayDate,
   operatorName,
   operatorEmail,
   isLoadingData = false,
   isSaving = false,
+  isSavingApplication = false,
   onSubmitAttendance,
   onSaveSingleAttendance,
   onCheckOutRecord,
+  onReviewApplication,
   onLogout,
   showToast,
 }) => {
+  const [activeView, setActiveView] = useState<'attendance' | 'applications'>('attendance');
+  const [appSearchQuery, setAppSearchQuery] = useState<string>('');
+  const [appStatusFilter, setAppStatusFilter] = useState<'All' | ApplicationStatus>('All');
+  const [selectedApplication, setSelectedApplication] = useState<EmployeeApplication | null>(null);
   const [filterDept, setFilterDept] = useState<string>('All');
   const [filterStatus, setFilterStatus] = useState<AttendanceFilterStatus>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -118,6 +150,23 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
     fileName: string;
     blob: Blob;
   } | null>(null);
+
+  const portalOrigin = normalizePublicPortalOrigin(companySettings.publicPortalUrl);
+  const whatsappNumber =
+    (companySettings.applicationWhatsAppNumber || '').trim() || DEFAULT_APPLICATION_WHATSAPP_NUMBER;
+  const appCounts = useMemo(() => computeApplicationCounts(applications), [applications]);
+  const filteredApplications = useMemo(
+    () =>
+      filterApplications(applications, {
+        searchQuery: appSearchQuery,
+        status: appStatusFilter,
+      }),
+    [applications, appSearchQuery, appStatusFilter]
+  );
+  const operatorEmpById = useMemo(
+    () => new Map(employees.map((e) => [e.id, e])),
+    [employees]
+  );
 
   const attendanceEmployees = useMemo(
     () => getDailyAttendanceEmployees(employees),
@@ -743,6 +792,224 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
       </header>
 
       <main className="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5">
+        {/* Operator Portal Section Switcher (Strictly Daily Attendance + Applications Review only) */}
+        <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200/80 rounded-xl shadow-xs">
+          <button
+            type="button"
+            onClick={() => setActiveView('attendance')}
+            className={`h-9 px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              activeView === 'attendance'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Daily Attendance</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('applications')}
+            className={`h-9 px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              activeView === 'applications'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Applications</span>
+            {appCounts.pending > 0 && (
+              <span
+                className={`text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${
+                  activeView === 'applications'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-amber-100 text-amber-800 border border-amber-200'
+                }`}
+              >
+                {appCounts.pending}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {activeView === 'applications' ? (
+          <div className="space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
+              <div className="space-y-1">
+                <div className="flex items-center gap-1.5 text-xs text-indigo-700 font-medium">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Application Review &amp; Approval</span>
+                </div>
+                <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight">
+                  Employee Applications &amp; Leave
+                </h1>
+              </div>
+              <p className="text-xs text-slate-500">
+                WhatsApp Alert Target:{' '}
+                <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                  {whatsappNumber}
+                </span>
+              </p>
+            </div>
+
+            {/* KPI Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div className="bg-white border border-slate-200/80 rounded-xl p-4 space-y-1">
+                <p className="text-xs font-medium text-slate-500">Total Applications</p>
+                <p className="text-2xl font-bold text-slate-900 tabular-nums">{appCounts.total}</p>
+              </div>
+              <div className="bg-white border border-amber-200/80 rounded-xl p-4 space-y-1">
+                <p className="text-xs font-medium text-amber-700 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Pending Review</span>
+                </p>
+                <p className="text-2xl font-bold text-amber-700 tabular-nums">{appCounts.pending}</p>
+              </div>
+              <div className="bg-white border border-emerald-200/80 rounded-xl p-4 space-y-1">
+                <p className="text-xs font-medium text-emerald-700 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Approved</span>
+                </p>
+                <p className="text-2xl font-bold text-emerald-700 tabular-nums">{appCounts.approved}</p>
+              </div>
+              <div className="bg-white border border-rose-200/80 rounded-xl p-4 space-y-1">
+                <p className="text-xs font-medium text-rose-700 flex items-center gap-1.5">
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>Rejected</span>
+                </p>
+                <p className="text-2xl font-bold text-rose-700 tabular-nums">{appCounts.rejected}</p>
+              </div>
+            </div>
+
+            {/* Search & Status Filter */}
+            <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  aria-label="Search employee applications"
+                  placeholder="Search by employee, subject, ref ID..."
+                  value={appSearchQuery}
+                  onChange={(e) => setAppSearchQuery(e.target.value)}
+                  className="w-full h-9 bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white rounded-lg pl-9 pr-3 text-xs sm:text-sm text-slate-900 outline-none"
+                />
+              </div>
+
+              <select
+                aria-label="Filter applications by status"
+                value={appStatusFilter}
+                onChange={(e) => setAppStatusFilter(e.target.value as 'All' | ApplicationStatus)}
+                className="h-9 bg-white border border-slate-200 rounded-lg px-3 text-xs sm:text-sm text-slate-700 outline-none focus:border-indigo-500"
+              >
+                <option value="All">All Statuses</option>
+                <option value="Pending">Pending</option>
+                <option value="Approved">Approved</option>
+                <option value="Rejected">Rejected</option>
+              </select>
+            </div>
+
+            {/* Applications List */}
+            <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
+              {filteredApplications.length === 0 ? (
+                <div className="py-14 px-6 text-center space-y-2">
+                  <FileText className="w-8 h-8 text-slate-400 mx-auto" />
+                  <h2 className="text-sm sm:text-base font-semibold text-slate-900">
+                    {applications.length === 0
+                      ? 'No employee applications submitted yet'
+                      : 'No applications match your filter'}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    New leave and official requests from employees will appear here for review and approval.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {filteredApplications.map((app) => {
+                    const emp = operatorEmpById.get(app.employeeId);
+                    const statusStyle =
+                      app.status === 'Approved'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : app.status === 'Rejected'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200';
+                    const rangeLabel = formatApplicationDateRange(app.fromDate, app.toDate, 'en');
+                    return (
+                      <div
+                        key={app.id}
+                        className="p-4 sm:px-5 hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          <EmployeeAvatar
+                            name={app.employeeName}
+                            avatarUrl={emp?.avatarUrl || ''}
+                            sizeClass="w-10 h-10"
+                            textSizeClass="text-xs"
+                            className="shrink-0 mt-0.5"
+                          />
+                          <div className="min-w-0 space-y-1 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-slate-900 truncate">
+                                {app.employeeName}
+                              </span>
+                              <span className="text-[11px] font-mono text-slate-400">
+                                {app.referenceNo}
+                              </span>
+                              <span
+                                className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${statusStyle}`}
+                              >
+                                {app.status}
+                              </span>
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/80">
+                                {getApplicationTypeLabel(app.type, 'en')}
+                                {app.type === 'leave' && app.leaveSubtype
+                                  ? ` · ${getLeaveSubtypeLabel(app.leaveSubtype, 'en')}`
+                                  : ''}
+                              </span>
+                            </div>
+                            <p className="text-xs sm:text-sm font-medium text-slate-800 truncate">
+                              {app.subject}
+                            </p>
+                            <p className="text-xs text-slate-500 tabular-nums">
+                              {app.employeeDepartment} · {rangeLabel} ({app.totalDays}{' '}
+                              {app.totalDays === 1 ? 'day' : 'days'})
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                          <a
+                            href={buildApplicationWhatsAppUrl(
+                              app,
+                              whatsappNumber,
+                              companySettings.companyName,
+                              portalOrigin
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Send WhatsApp notification to ${whatsappNumber}`}
+                            aria-label={`Send WhatsApp notification for ${app.employeeName}`}
+                            className="h-8 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span className="hidden md:inline">WhatsApp</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedApplication(app)}
+                            className="h-8 px-3 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 text-slate-700 hover:text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>{app.status === 'Pending' ? 'Review' : 'View Letter'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Focused Operator Header */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200/80">
           <div className="space-y-1">
@@ -1705,6 +1972,8 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
             </div>
           </>
         )}
+        </>
+        )}
       </main>
 
       {/* Confirmation Dialog for Mark Unmarked as Absent */}
@@ -1816,6 +2085,29 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
           </div>
         </div>
       )}
+      {/* Application Review Modal (Approve / Reject + Leave Sync, no Delete for Officer) */}
+      <ApplicationDetailModal
+        application={selectedApplication}
+        isOpen={Boolean(selectedApplication)}
+        onClose={() => setSelectedApplication(null)}
+        companyName={companySettings.companyName}
+        isAdmin={Boolean(onReviewApplication)}
+        allowDelete={false}
+        reviewerLabel="Attendance Officer Review & Decision"
+        whatsappNumber={whatsappNumber}
+        portalOrigin={portalOrigin}
+        adminName={operatorName}
+        isProcessing={isSavingApplication}
+        onDecision={
+          onReviewApplication
+            ? async (app, status, note, syncLeave) => {
+                await onReviewApplication(app, status, note, syncLeave);
+                setSelectedApplication(null);
+              }
+            : undefined
+        }
+        showToast={showToast}
+      />
     </div>
   );
 };

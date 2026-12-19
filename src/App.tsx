@@ -51,6 +51,7 @@ import {
   syncAttendanceBatchToGoogleSheets,
   syncAllEmployeeSheetTabsToGoogleSheets,
   syncEmployeeSheetTabToGoogleSheets,
+  notifyApplicationWebhook,
   getSyncedAttendanceLedger,
   filterUnsyncedAttendanceRecords,
 } from './services/googleSheets';
@@ -797,6 +798,19 @@ export default function App() {
       ]);
       setApplicationsSource(res.source);
       showToast(`Application ${res.application.referenceNo} submitted!`, 'success');
+
+      // Best-effort background webhook notification (includes WhatsApp target & formatted alert)
+      if (isGoogleSheetsConfigured(integrationConfig)) {
+        void notifyApplicationWebhook(
+          res.application,
+          {
+            whatsappNumber: companySettings.applicationWhatsAppNumber,
+            companyName: companySettings.companyName,
+            portalOrigin: companySettings.publicPortalUrl,
+          },
+          integrationConfig
+        ).catch(() => {});
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Failed to submit application.',
@@ -821,7 +835,7 @@ export default function App() {
         status,
         adminNote,
         reviewedAt: new Date().toISOString(),
-        reviewedBy: adminAccount.name,
+        reviewedBy: sessionAccount.name || adminAccount.name,
       };
       const res = await upsertApplication(updatedApp, integrationConfig);
       setApplications((prev) =>
@@ -1038,15 +1052,18 @@ export default function App() {
           employees={operatorEmployees}
           departments={departments}
           todayAttendanceRecords={todayOnlyAttendance}
+          applications={applications}
           companySettings={companySettings}
           todayDate={todayStr}
           operatorName={sessionAccount.name}
           operatorEmail={sessionAccount.email}
           isLoadingData={isLoadingData}
           isSaving={isSavingAttendance}
+          isSavingApplication={isSavingApplication}
           onSubmitAttendance={handleSaveAttendance}
           onSaveSingleAttendance={handleSaveSingleAttendance}
           onCheckOutRecord={handleCheckOutRecord}
+          onReviewApplication={handleReviewApplication}
           onLogout={handleLogout}
           showToast={showToast}
         />

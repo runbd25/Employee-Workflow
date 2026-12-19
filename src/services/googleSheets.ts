@@ -1,6 +1,11 @@
-import { AttendanceRecord, Employee, IntegrationConfig } from '../types';
+import { AttendanceRecord, Employee, EmployeeApplication, IntegrationConfig } from '../types';
 import { getIntegrationConfig, isGoogleSheetsConfigured, markGoogleSheetsSynced } from './integrations';
 import { buildEmployeeAttendanceSheet, buildEmployeeSheetTabName } from '../utils/attendanceUtils';
+import {
+  DEFAULT_APPLICATION_WHATSAPP_NUMBER,
+  buildApplicationWhatsAppUrl,
+  formatApplicationWhatsAppMessage,
+} from '../utils/applicationUtils';
 
 export interface EmployeeWebhookPayload {
   type: 'employee';
@@ -53,6 +58,26 @@ export interface EmployeeSheetInitPayload {
     overtime_hours: number;
     note: string;
   }>;
+}
+
+export interface ApplicationNotificationWebhookPayload {
+  type: 'application_notification';
+  reference_no: string;
+  employee_id: string;
+  employee_name: string;
+  role: string;
+  department: string;
+  application_type: string;
+  leave_subtype: string;
+  from_date: string;
+  to_date: string;
+  total_days: number;
+  subject: string;
+  body: string;
+  status: string;
+  whatsapp_number: string;
+  whatsapp_url: string;
+  message: string;
 }
 
 export function buildEmployeeWebhookPayload(emp: Employee): EmployeeWebhookPayload {
@@ -142,6 +167,7 @@ export async function postToGoogleSheetsWebhook(
     | EmployeeWebhookPayload
     | AttendanceWebhookPayload
     | EmployeeSheetInitPayload
+    | ApplicationNotificationWebhookPayload
     | { type: 'ping' }
 ): Promise<{ ok: boolean; error?: string }> {
   const url = webhookUrl.trim();
@@ -381,6 +407,44 @@ export async function syncAllEmployeeSheetTabsToGoogleSheets(
   return { syncedTabs, failedTabs, error: lastError };
 }
 
+export async function notifyApplicationWebhook(
+  app: EmployeeApplication,
+  options: {
+    whatsappNumber?: string;
+    companyName?: string;
+    portalOrigin?: string;
+  } = {},
+  config: IntegrationConfig = getIntegrationConfig()
+): Promise<{ sent: boolean; error?: string }> {
+  if (!isGoogleSheetsConfigured(config)) {
+    return { sent: false };
+  }
+  const whatsappNumber = options.whatsappNumber || DEFAULT_APPLICATION_WHATSAPP_NUMBER;
+  const companyName = options.companyName || 'RunBD';
+  const portalOrigin = options.portalOrigin || 'https://staff.runbd.org';
+  const payload: ApplicationNotificationWebhookPayload = {
+    type: 'application_notification',
+    reference_no: app.referenceNo,
+    employee_id: app.employeeId,
+    employee_name: app.employeeName,
+    role: app.employeeRole,
+    department: app.employeeDepartment,
+    application_type: app.type,
+    leave_subtype: app.leaveSubtype || '',
+    from_date: app.fromDate,
+    to_date: app.toDate,
+    total_days: app.totalDays,
+    subject: app.subject,
+    body: app.body,
+    status: app.status,
+    whatsapp_number: whatsappNumber,
+    whatsapp_url: buildApplicationWhatsAppUrl(app, whatsappNumber, companyName, portalOrigin),
+    message: formatApplicationWhatsAppMessage(app, companyName, portalOrigin),
+  };
+  const res = await postToGoogleSheetsWebhook(config.googleSheetsWebhookUrl, payload);
+  return { sent: res.ok, error: res.error };
+}
+
 export const GOOGLE_APPS_SCRIPT_SNIPPET = `function sanitizeTabName_(rawName, empId) {
   var base = String(rawName || '').replace(/[\\[\\]*?:\\/\\\\]/g, ' ').replace(/\\s+/g, ' ').trim();
   var suffix = empId ? String(empId).replace(/[\\[\\]*?:\\/\\\\]/g, '').slice(-4) : '';
@@ -507,6 +571,16 @@ function doPost(e) {
     // 2. Also log to this employee's individual tab (duplicate date blocked)
     var personalTab = ensureEmployeeTab_(ss, data);
     appendUniqueDateRow_(personalTab, data);
+  } else if (data.type === 'application_notification') {
+    var appSheet = ss.getSheetByName('Applications') || ss.insertSheet('Applications');
+    if (appSheet.getLastRow() === 0) {
+      appSheet.appendRow(['Ref No', 'Employee', 'Role', 'Department', 'Type', 'Leave Type', 'From', 'To', 'Days', 'Subject', 'Status', 'WhatsApp Number', 'WhatsApp Link']);
+    }
+    appSheet.appendRow([
+      data.reference_no, data.employee_name, data.role, data.department,
+      data.application_type, data.leave_subtype, data.from_date, data.to_date,
+      data.total_days, data.subject, data.status, data.whatsapp_number, data.whatsapp_url
+    ]);
   }
 
   return ContentService

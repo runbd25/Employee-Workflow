@@ -14,6 +14,7 @@ export const INITIAL_EMPLOYEES: Employee[] = [];
 export const INITIAL_SETTINGS: CompanySettings = {
   companyName: 'RunBD',
   publicPortalUrl: 'https://staff.runbd.org',
+  applicationWhatsAppNumber: '+8801911334428',
   workStartTime: '10:00',
   workEndTime: '19:00',
   lateGraceMinutes: 0,

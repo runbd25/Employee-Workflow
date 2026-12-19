@@ -585,3 +585,95 @@ export function buildApplicationFromEmployee(
     submittedAt: nowIso,
   };
 }
+
+export const DEFAULT_APPLICATION_WHATSAPP_NUMBER = '+8801911334428';
+
+/**
+ * Normalizes a WhatsApp phone number into wa.me-compatible digits (e.g. "8801911334428").
+ */
+export function normalizeWhatsAppDigits(rawPhone?: string): string {
+  const digits = (rawPhone || '').replace(/\D/g, '');
+  if (!digits) {
+    return DEFAULT_APPLICATION_WHATSAPP_NUMBER.replace(/\D/g, '');
+  }
+  if (digits.startsWith('01') && digits.length === 11) {
+    return `88${digits}`;
+  }
+  if (digits.startsWith('1') && digits.length === 10) {
+    return `880${digits}`;
+  }
+  return digits;
+}
+
+/**
+ * Formats a concise, structured WhatsApp notification message when an application is submitted.
+ */
+export function formatApplicationWhatsAppMessage(
+  app: EmployeeApplication,
+  companyName: string = 'RunBD',
+  portalOrigin: string = 'https://staff.runbd.org'
+): string {
+  const isBn = app.language === 'bn';
+  const typeLabel = getApplicationTypeLabel(app.type, app.language);
+  const subtypePart =
+    app.type === 'leave' && app.leaveSubtype
+      ? ` (${getLeaveSubtypeLabel(app.leaveSubtype, app.language)})`
+      : '';
+  const rangeLabel = formatApplicationDateRange(app.fromDate, app.toDate, app.language);
+  const cleanOrigin = (portalOrigin || 'https://staff.runbd.org').trim().replace(/\/+$/, '');
+  const reviewLink = `${cleanOrigin}/applications`;
+  const officerLink = `${cleanOrigin}/attendance-portal`;
+  const rawBody = (app.body || '').replace(/\s+/g, ' ').trim();
+  const shortBody = rawBody.length > 220 ? `${rawBody.slice(0, 217)}...` : rawBody;
+
+  if (isBn) {
+    return [
+      `নতুন আবেদন এসেছে — ${companyName}`,
+      `রেফারেন্স: ${app.referenceNo}`,
+      `এমপ্লয়ি: ${app.employeeName} (${app.employeeRole} · ${app.employeeDepartment})`,
+      `ধরন: ${typeLabel}${subtypePart}`,
+      `তারিখ: ${rangeLabel} (${app.totalDays} দিন)`,
+      `বিষয়: ${app.subject}`,
+      `স্ট্যাটাস: ${app.status === 'Pending' ? 'বিবেচনাধীন (Pending)' : app.status}`,
+      shortBody ? `সংক্ষিপ্ত বিবরণ: ${shortBody}` : '',
+      ``,
+      `রিভিউ ও অনুমোদন লিংক:`,
+      `অ্যাডমিন: ${reviewLink}`,
+      `অ্যাটেন্ডেন্স পোর্টাল: ${officerLink}`,
+    ]
+      .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+      .join('\n');
+  }
+
+  return [
+    `New Application Submitted — ${companyName}`,
+    `Ref: ${app.referenceNo}`,
+    `Employee: ${app.employeeName} (${app.employeeRole} · ${app.employeeDepartment})`,
+    `Type: ${typeLabel}${subtypePart}`,
+    `Dates: ${rangeLabel} (${app.totalDays} ${app.totalDays === 1 ? 'day' : 'days'})`,
+    `Subject: ${app.subject}`,
+    `Status: ${app.status}`,
+    shortBody ? `Message: ${shortBody}` : '',
+    ``,
+    `Review & Approve:`,
+    `Admin: ${reviewLink}`,
+    `Attendance Portal: ${officerLink}`,
+  ]
+    .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+    .join('\n');
+}
+
+/**
+ * Builds an instant click-to-send WhatsApp notification URL targeting the configured number.
+ */
+export function buildApplicationWhatsAppUrl(
+  app: EmployeeApplication,
+  whatsappNumber?: string,
+  companyName: string = 'RunBD',
+  portalOrigin: string = 'https://staff.runbd.org'
+): string {
+  const digits = normalizeWhatsAppDigits(whatsappNumber);
+  const message = formatApplicationWhatsAppMessage(app, companyName, portalOrigin);
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+

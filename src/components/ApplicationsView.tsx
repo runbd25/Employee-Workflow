@@ -8,6 +8,8 @@ import {
 } from '../types';
 import {
   APPLICATION_TYPE_OPTIONS,
+  DEFAULT_APPLICATION_WHATSAPP_NUMBER,
+  buildApplicationWhatsAppUrl,
   computeApplicationCounts,
   filterApplications,
   formatApplicationDateRange,
@@ -35,6 +37,7 @@ import {
   CheckCircle2,
   XCircle,
   Eye,
+  MessageCircle,
 } from 'lucide-react';
 
 interface ApplicationsViewProps {
@@ -76,6 +79,7 @@ export const ApplicationsView: React.FC<ApplicationsViewProps> = ({
   const [typeFilter, setTypeFilter] = useState<'All' | ApplicationType>('All');
   const [isComposerOpen, setIsComposerOpen] = useState<boolean>(false);
   const [selectedApplication, setSelectedApplication] = useState<EmployeeApplication | null>(null);
+  const [lastCreatedApp, setLastCreatedApp] = useState<EmployeeApplication | null>(null);
   const [isLinksModalOpen, setIsLinksModalOpen] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<string>('');
   const [domainDraft, setDomainDraft] = useState<string>(
@@ -104,6 +108,8 @@ export const ApplicationsView: React.FC<ApplicationsViewProps> = ({
   );
 
   const publicOrigin = normalizePublicPortalOrigin(companySettings.publicPortalUrl);
+  const whatsappNumber =
+    (companySettings.applicationWhatsAppNumber || '').trim() || DEFAULT_APPLICATION_WHATSAPP_NUMBER;
   const sharedApplyUrl = buildSharedApplyPortalUrl(publicOrigin);
 
   const handleCopy = async (key: string, text: string, successMessage: string) => {
@@ -173,6 +179,48 @@ export const ApplicationsView: React.FC<ApplicationsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Instant WhatsApp Notification Banner after submission */}
+      {lastCreatedApp && (
+        <div
+          role="status"
+          className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-sm font-semibold text-emerald-950">
+              Application {lastCreatedApp.referenceNo} saved for {lastCreatedApp.employeeName}
+            </p>
+            <p className="text-xs text-emerald-800">
+              Send an instant WhatsApp notification alert to{' '}
+              <span className="font-mono font-semibold tabular-nums">{whatsappNumber}</span>
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={buildApplicationWhatsAppUrl(
+                lastCreatedApp,
+                whatsappNumber,
+                companySettings.companyName,
+                publicOrigin
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Send WhatsApp Alert</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setLastCreatedApp(null)}
+              aria-label="Dismiss WhatsApp notification banner"
+              className="w-8 h-8 rounded-lg border border-emerald-200 bg-white hover:bg-emerald-100 text-emerald-700 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -340,6 +388,22 @@ export const ApplicationsView: React.FC<ApplicationsViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                    <a
+                      href={buildApplicationWhatsAppUrl(
+                        app,
+                        whatsappNumber,
+                        companySettings.companyName,
+                        publicOrigin
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`Send WhatsApp notification to ${whatsappNumber}`}
+                      aria-label={`Send WhatsApp notification for ${app.employeeName}`}
+                      className="h-8 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span className="hidden md:inline">WhatsApp</span>
+                    </a>
                     <button
                       type="button"
                       onClick={() => setSelectedApplication(app)}
@@ -393,6 +457,7 @@ export const ApplicationsView: React.FC<ApplicationsViewProps> = ({
                 onCancel={() => setIsComposerOpen(false)}
                 onSubmit={async (newApp) => {
                   await onCreateApplication(newApp);
+                  setLastCreatedApp(newApp);
                   setIsComposerOpen(false);
                 }}
               />
@@ -556,6 +621,8 @@ export const ApplicationsView: React.FC<ApplicationsViewProps> = ({
         onClose={() => setSelectedApplication(null)}
         companyName={companySettings.companyName}
         isAdmin
+        whatsappNumber={whatsappNumber}
+        portalOrigin={publicOrigin}
         adminName={adminName}
         isProcessing={isProcessing}
         onDecision={async (app, status, note, syncLeave) => {

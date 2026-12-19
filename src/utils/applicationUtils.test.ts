@@ -10,6 +10,9 @@ import {
   buildLeaveAttendanceRecordsFromApplication,
   formatApplicationPlainText,
   buildApplicationFromEmployee,
+  normalizeWhatsAppDigits,
+  formatApplicationWhatsAppMessage,
+  buildApplicationWhatsAppUrl,
 } from './applicationUtils';
 
 const sampleEmp = {
@@ -160,3 +163,35 @@ test('computeApplicationCounts, filterApplications, and formatApplicationPlainTe
   assert.match(text, /Sick Leave Request/);
   assert.match(text, /Shanaz/);
 });
+
+test('WhatsApp notification helpers normalize BD numbers and build wa.me alert links', () => {
+  assert.equal(normalizeWhatsAppDigits('+8801911334428'), '8801911334428');
+  assert.equal(normalizeWhatsAppDigits('01911334428'), '8801911334428');
+  assert.equal(normalizeWhatsAppDigits(''), '8801911334428');
+
+  const bnApp = buildApplicationFromEmployee(sampleEmp, {
+    type: 'leave',
+    leaveSubtype: 'Sick',
+    language: 'bn',
+    subject: '১ দিনের অসুস্থতাজনিত ছুটি',
+    body: 'শারীরিক অসুস্থতার কারণে আজ অফিসে আসতে পারছি না।',
+    fromDate: '2026-12-20',
+    toDate: '2026-12-20',
+  });
+
+  const msg = formatApplicationWhatsAppMessage(bnApp, 'RunBD', 'https://staff.runbd.org/');
+  assert.match(msg, /নতুন আবেদন এসেছে/);
+  assert.match(msg, /Shanaz/);
+  assert.match(msg, /https:\/\/staff\.runbd\.org\/applications/);
+  assert.match(msg, /https:\/\/staff\.runbd\.org\/attendance-portal/);
+
+  const url = buildApplicationWhatsAppUrl(
+    bnApp,
+    '+8801911334428',
+    'RunBD',
+    'https://staff.runbd.org'
+  );
+  assert.ok(url.startsWith('https://wa.me/8801911334428?text='));
+  assert.match(decodeURIComponent(url), /Shanaz/);
+});
+

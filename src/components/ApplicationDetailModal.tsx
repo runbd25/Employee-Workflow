@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { EmployeeApplication } from '../types';
 import { ApplicationLetterView } from './ApplicationLetterView';
-import { formatApplicationPlainText } from '../utils/applicationUtils';
+import {
+  DEFAULT_APPLICATION_WHATSAPP_NUMBER,
+  buildApplicationWhatsAppUrl,
+  formatApplicationPlainText,
+} from '../utils/applicationUtils';
 import { generateApplicationLetterPngBlob } from '../utils/applicationImageUtils';
 import { downloadDataUrlFile } from '../utils/reportImageUtils';
 import {
@@ -15,6 +19,7 @@ import {
   Trash2,
   Loader2,
   CalendarCheck,
+  MessageCircle,
 } from 'lucide-react';
 
 interface ApplicationDetailModalProps {
@@ -23,6 +28,10 @@ interface ApplicationDetailModalProps {
   onClose: () => void;
   companyName?: string;
   isAdmin?: boolean;
+  allowDelete?: boolean;
+  reviewerLabel?: string;
+  whatsappNumber?: string;
+  portalOrigin?: string;
   adminName?: string;
   isProcessing?: boolean;
   onDecision?: (
@@ -41,6 +50,10 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
   onClose,
   companyName = 'RunBD',
   isAdmin = false,
+  allowDelete,
+  reviewerLabel = 'Admin Review & Decision',
+  whatsappNumber = DEFAULT_APPLICATION_WHATSAPP_NUMBER,
+  portalOrigin = 'https://staff.runbd.org',
   isProcessing = false,
   onDecision,
   onDelete,
@@ -97,7 +110,14 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
     window.print();
   };
 
-  const canDelete = isAdmin || application.status === 'Pending';
+  const canDelete =
+    allowDelete !== undefined ? allowDelete : isAdmin || application.status === 'Pending';
+  const whatsappUrl = buildApplicationWhatsAppUrl(
+    application,
+    whatsappNumber,
+    companyName,
+    portalOrigin
+  );
 
   return (
     <div
@@ -119,6 +139,18 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Send WhatsApp notification to ${whatsappNumber}`}
+              aria-label={`Send WhatsApp notification to ${whatsappNumber}`}
+              className="h-8 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">WhatsApp</span>
+            </a>
+
             <button
               type="button"
               onClick={handleCopyText}
@@ -176,7 +208,7 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
             <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 print:hidden">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-slate-900">
-                  Admin Review &amp; Decision
+                  {reviewerLabel}
                 </h3>
                 <span className="text-[11px] font-medium text-slate-500">
                   Current status: <strong className="text-slate-800">{application.status}</strong>
