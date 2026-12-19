@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Employee, AttendanceRecord } from '../types';
-import { X, Mail, Phone, Calendar, Briefcase, MapPin, User, IdCard, FileSpreadsheet, KeyRound, Copy, Check } from 'lucide-react';
+import { X, Mail, Phone, Calendar, Briefcase, MapPin, User, IdCard, FileSpreadsheet, KeyRound, Copy, Check, Wallet } from 'lucide-react';
 import { formatBDT } from '../utils/attendanceUtils';
 import { computeEmployeeAccessCode, buildEmployeeCheckInUrl } from '../services/auth';
 import { EmployeeAvatar } from './EmployeeAvatar';
@@ -12,6 +12,7 @@ interface EmployeeDetailModalProps {
   attendanceRecords: AttendanceRecord[];
   publicPortalUrl?: string;
   onOpenEmployeeSheet?: (emp: Employee) => void;
+  onOpenSalaryLedger?: (emp: Employee) => void;
   showToast?: (message: string, type?: 'success' | 'error') => void;
 }
 
@@ -22,6 +23,7 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
   attendanceRecords,
   publicPortalUrl,
   onOpenEmployeeSheet,
+  onOpenSalaryLedger,
   showToast,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
@@ -211,6 +213,19 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
           </div>
 
           <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
+            {onOpenSalaryLedger && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSalaryLedger(employee);
+                }}
+                className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-4 py-2 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span>Salary Ledger</span>
+              </button>
+            )}
             {onOpenEmployeeSheet && (
               <button
                 type="button"

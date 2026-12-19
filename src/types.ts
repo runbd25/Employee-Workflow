@@ -128,3 +128,19 @@ export interface EmployeeApplication {
   reviewedBy?: string;
 }
 
+export type PaymentMethod = 'bKash' | 'Nagad' | 'Rocket' | 'Bank' | 'Cash';
+
+export interface SalaryPayment {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  salaryMonth: string; // YYYY-MM (which month's salary this installment counts toward)
+  paymentDate: string; // YYYY-MM-DD (actual date paid)
+  amount: number;      // positive amount in BDT
+  method: PaymentMethod;
+  accountNumber?: string; // optional bKash/Nagad/Rocket/Bank number
+  transactionId?: string; // optional TrxID or receipt reference
+  note?: string;
+  createdAt: string;   // ISO string
+  recordedBy?: string;
+}

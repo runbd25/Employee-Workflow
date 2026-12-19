@@ -1,4 +1,4 @@
-import { AttendanceRecord, Employee, EmployeeApplication, IntegrationConfig } from '../types';
+import { AttendanceRecord, Employee, EmployeeApplication, IntegrationConfig, SalaryPayment } from '../types';
 import { getIntegrationConfig, isGoogleSheetsConfigured, markGoogleSheetsSynced } from './integrations';
 import { buildEmployeeAttendanceSheet, buildEmployeeSheetTabName } from '../utils/attendanceUtils';
 import {
@@ -78,6 +78,21 @@ export interface ApplicationNotificationWebhookPayload {
   whatsapp_number: string;
   whatsapp_url: string;
   message: string;
+}
+
+export interface SalaryPaymentWebhookPayload {
+  type: 'salary_payment';
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  salary_month: string;
+  payment_date: string;
+  amount: number;
+  method: string;
+  account_number: string;
+  transaction_id: string;
+  note: string;
+  recorded_by: string;
 }
 
 export function buildEmployeeWebhookPayload(emp: Employee): EmployeeWebhookPayload {
@@ -168,6 +183,7 @@ export async function postToGoogleSheetsWebhook(
     | AttendanceWebhookPayload
     | EmployeeSheetInitPayload
     | ApplicationNotificationWebhookPayload
+    | SalaryPaymentWebhookPayload
     | { type: 'ping' }
 ): Promise<{ ok: boolean; error?: string }> {
   const url = webhookUrl.trim();
@@ -445,6 +461,31 @@ export async function notifyApplicationWebhook(
   return { sent: res.ok, error: res.error };
 }
 
+export async function notifySalaryPaymentWebhook(
+  payment: SalaryPayment,
+  config: IntegrationConfig = getIntegrationConfig()
+): Promise<{ sent: boolean; error?: string }> {
+  if (!isGoogleSheetsConfigured(config)) {
+    return { sent: false };
+  }
+  const payload: SalaryPaymentWebhookPayload = {
+    type: 'salary_payment',
+    id: payment.id,
+    employee_id: payment.employeeId,
+    employee_name: payment.employeeName,
+    salary_month: payment.salaryMonth,
+    payment_date: payment.paymentDate,
+    amount: Number(payment.amount) || 0,
+    method: payment.method,
+    account_number: payment.accountNumber || '',
+    transaction_id: payment.transactionId || '',
+    note: payment.note || '',
+    recorded_by: payment.recordedBy || '',
+  };
+  const res = await postToGoogleSheetsWebhook(config.googleSheetsWebhookUrl, payload);
+  return { sent: res.ok, error: res.error };
+}
+
 export const GOOGLE_APPS_SCRIPT_SNIPPET = `function sanitizeTabName_(rawName, empId) {
   var base = String(rawName || '').replace(/[\\[\\]*?:\\/\\\\]/g, ' ').replace(/\\s+/g, ' ').trim();
   var suffix = empId ? String(empId).replace(/[\\[\\]*?:\\/\\\\]/g, '').slice(-4) : '';
@@ -580,6 +621,15 @@ function doPost(e) {
       data.reference_no, data.employee_name, data.role, data.department,
       data.application_type, data.leave_subtype, data.from_date, data.to_date,
       data.total_days, data.subject, data.status, data.whatsapp_number, data.whatsapp_url
+    ]);
+  } else if (data.type === 'salary_payment') {
+    var salSheet = ss.getSheetByName('Salary Payments') || ss.insertSheet('Salary Payments');
+    if (salSheet.getLastRow() === 0) {
+      salSheet.appendRow(['Payment ID', 'Payment Date', 'Salary Month', 'Employee ID', 'Employee Name', 'Amount (BDT)', 'Method', 'Account / Number', 'TrxID / Ref', 'Note', 'Recorded By']);
+    }
+    salSheet.appendRow([
+      data.id, data.payment_date, data.salary_month, data.employee_id, data.employee_name,
+      Number(data.amount || 0), data.method, data.account_number, data.transaction_id, data.note, data.recorded_by
     ]);
   }
 

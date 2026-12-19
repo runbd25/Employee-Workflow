@@ -22,10 +22,12 @@ test('TAB_ROUTE_PATHS and buildRoutePath generate clean individual URLs for ever
     buildRoutePath('employee-sheets', { employeeId: 'emp-101' }),
     '/employee-sheets/emp-101'
   );
+  assert.equal(buildRoutePath('salary'), '/salary');
+  assert.equal(buildRoutePath('salary', { employeeId: 'emp-101' }), '/salary/emp-101');
   assert.equal(buildRoutePath('employees'), '/employee-list');
   assert.equal(buildRoutePath('analytics'), '/analytics');
   assert.equal(buildRoutePath('settings'), '/settings');
-  assert.equal(Object.keys(TAB_ROUTE_PATHS).length, 7);
+  assert.equal(Object.keys(TAB_ROUTE_PATHS).length, 8);
 });
 
 test('parsePathname resolves canonical URLs, aliases, trailing slashes, and employee sheet IDs', () => {
@@ -67,6 +69,25 @@ test('parsePathname resolves canonical URLs, aliases, trailing slashes, and empl
 
   assert.deepEqual(parsePathname('/employee-sheets/emp%20102'), {
     tab: 'employee-sheets',
+    employeeId: 'emp 102',
+    isLoginPath: false,
+    needsCanonicalReplace: false,
+  });
+
+  assert.deepEqual(parsePathname('/salary'), {
+    tab: 'salary',
+    isLoginPath: false,
+    needsCanonicalReplace: false,
+  });
+
+  assert.deepEqual(parsePathname('/payroll'), {
+    tab: 'salary',
+    isLoginPath: false,
+    needsCanonicalReplace: true,
+  });
+
+  assert.deepEqual(parsePathname('/salary/emp%20102'), {
+    tab: 'salary',
     employeeId: 'emp 102',
     isLoginPath: false,
     needsCanonicalReplace: false,
@@ -143,6 +164,8 @@ test('resolveCanonicalPathForRole strictly locks attendance_operator and employe
     '/dashboard',
     '/employee-list',
     '/employee-sheets/emp-1',
+    '/salary',
+    '/salary/emp-1',
     '/analytics',
     '/settings',
     '/daily-attendance',
@@ -163,7 +186,7 @@ test('resolveCanonicalPathForRole strictly locks attendance_operator and employe
   );
 
   // Employee self role trying to visit any other URL is forced to /checkin
-  for (const blockedPath of ['/', '/login', '/dashboard', '/employee-list', '/attendance-portal', '/my-attendance']) {
+  for (const blockedPath of ['/', '/login', '/dashboard', '/employee-list', '/salary', '/attendance-portal', '/my-attendance']) {
     const resolved = resolveCanonicalPathForRole(blockedPath, true, 'employee_self');
     assert.equal(resolved.path, '/checkin');
     assert.equal(resolved.isEmployeeSelfPortal, true);

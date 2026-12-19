@@ -13,6 +13,7 @@ import {
   IntegrationConfig,
   UserRole,
   EmployeeApplication,
+  SalaryPayment,
 } from './types';
 import {
   getEmployees,
@@ -52,6 +53,7 @@ import {
   syncAllEmployeeSheetTabsToGoogleSheets,
   syncEmployeeSheetTabToGoogleSheets,
   notifyApplicationWebhook,
+  notifySalaryPaymentWebhook,
   getSyncedAttendanceLedger,
   filterUnsyncedAttendanceRecords,
 } from './services/googleSheets';
@@ -63,6 +65,13 @@ import {
   deleteApplication,
 } from './services/applications';
 import {
+  SALARY_PAYMENTS_STORAGE_KEY,
+  fetchSalaryPayments,
+  getLocalSalaryPayments,
+  upsertSalaryPayment,
+  deleteSalaryPayment,
+} from './services/salary';
+import {
   buildLeaveAttendanceRecordsFromApplication,
   computeApplicationCounts,
 } from './utils/applicationUtils';
@@ -72,6 +81,7 @@ import { Dashboard } from './components/Dashboard';
 import { AttendanceView } from './components/AttendanceView';
 import { ApplicationsView } from './components/ApplicationsView';
 import { EmployeeSheetsView } from './components/EmployeeSheetsView';
+import { SalaryView } from './components/SalaryView';
 import { EmployeeList } from './components/EmployeeList';
 import { EmployeeModal } from './components/EmployeeModal';
 import { EmployeeDetailModal } from './components/EmployeeDetailModal';
@@ -172,6 +182,7 @@ export default function App() {
   const [isEmployeesReady, setIsEmployeesReady] = useState<boolean>(false);
   const [isSavingAttendance, setIsSavingAttendance] = useState<boolean>(false);
   const [isSavingApplication, setIsSavingApplication] = useState<boolean>(false);
+  const [isSavingSalary, setIsSavingSalary] = useState<boolean>(false);
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
   const [isSyncingEmployeeTabs, setIsSyncingEmployeeTabs] = useState<boolean>(false);
   const [isGoogleSheetsSynced, setIsGoogleSheetsSynced] = useState<boolean>(() =>
@@ -186,10 +197,14 @@ export default function App() {
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [applications, setApplications] = useState<EmployeeApplication[]>([]);
   const [applicationsSource, setApplicationsSource] = useState<'supabase' | 'local'>('local');
+  const [salaryPayments, setSalaryPayments] = useState<SalaryPayment[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [companySettings, setCompanySettings] = useState<CompanySettings>(INITIAL_SETTINGS);
   const [selectedSheetEmployeeId, setSelectedSheetEmployeeId] = useState<string | null>(
-    () => initialParsedRoute.employeeId ?? null
+    () => (initialParsedRoute.tab === 'employee-sheets' ? (initialParsedRoute.employeeId ?? null) : null)
+  );
+  const [selectedSalaryEmployeeId, setSelectedSalaryEmployeeId] = useState<string | null>(
+    () => (initialParsedRoute.tab === 'salary' ? (initialParsedRoute.employeeId ?? null) : null)
   );
 
   // Modal states
@@ -259,6 +274,7 @@ export default function App() {
           setApplications(getLocalApplications());
           setApplicationsSource('local');
         }
+
       } finally {
         setIsLoadingData(false);
         setIsEmployeesReady(true);
@@ -276,6 +292,33 @@ export default function App() {
   useEffect(() => {
     void loadWorkspaceData(integrationConfig);
   }, [integrationConfig, loadWorkspaceData]);
+
+  // Strict role isolation: only load salary records for authenticated Admin sessions
+  useEffect(() => {
+    if (!isAuthenticated || sessionRole !== 'admin') {
+      setSalaryPayments([]);
+      return;
+    }
+
+    let cancelled = false;
+    const loadAdminSalary = async () => {
+      if (isSupabaseConfigured(integrationConfig)) {
+        try {
+          const result = await fetchSalaryPayments(integrationConfig);
+          if (!cancelled) setSalaryPayments(result.payments);
+        } catch {
+          if (!cancelled) setSalaryPayments(getLocalSalaryPayments());
+        }
+      } else {
+        setSalaryPayments(getLocalSalaryPayments());
+      }
+    };
+
+    void loadAdminSalary();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, sessionRole, integrationConfig]);
 
   // Process direct Employee Self Check-In / Apply link once employees are loaded
   useEffect(() => {
@@ -308,6 +351,10 @@ export default function App() {
     const handleStorageChange = (event: StorageEvent) => {
       if (event.key === APPLICATIONS_STORAGE_KEY) {
         setApplications(getLocalApplications());
+        return;
+      }
+      if (event.key === SALARY_PAYMENTS_STORAGE_KEY) {
+        setSalaryPayments(getLocalSalaryPayments());
         return;
       }
       if (isSupabaseConfigured(integrationConfig)) return;
@@ -356,16 +403,23 @@ export default function App() {
           ? (options.employeeId ?? null)
           : targetTab === 'employee-sheets'
             ? selectedSheetEmployeeId
-            : null;
+            : targetTab === 'salary'
+              ? selectedSalaryEmployeeId
+              : null;
 
       setActiveTab(targetTab);
       if (targetTab === 'employee-sheets') {
         setSelectedSheetEmployeeId(nextEmployeeId);
+      } else if (targetTab === 'salary') {
+        setSelectedSalaryEmployeeId(nextEmployeeId);
       }
 
       if (typeof window !== 'undefined') {
         const targetPath = buildRoutePath(targetTab, {
-          employeeId: targetTab === 'employee-sheets' ? nextEmployeeId : null,
+          employeeId:
+            targetTab === 'employee-sheets' || targetTab === 'salary'
+              ? nextEmployeeId
+              : null,
         });
         if (window.location.pathname !== targetPath) {
           const method = options?.replace ? 'replaceState' : 'pushState';
@@ -377,7 +431,7 @@ export default function App() {
         }
       }
     },
-    [selectedSheetEmployeeId]
+    [selectedSheetEmployeeId, selectedSalaryEmployeeId]
   );
 
   // Sync URL canonical path & handle browser Back/Forward navigation with strict role isolation
@@ -403,8 +457,14 @@ export default function App() {
         window.history.replaceState({ isEmployeeSelfPortal: true }, '', EMPLOYEE_SELF_PORTAL_PATH);
       }
     } else {
+      const activeEmpId =
+        activeTab === 'employee-sheets'
+          ? selectedSheetEmployeeId
+          : activeTab === 'salary'
+            ? selectedSalaryEmployeeId
+            : null;
       const targetPath = buildRoutePath(activeTab, {
-        employeeId: activeTab === 'employee-sheets' ? selectedSheetEmployeeId : null,
+        employeeId: activeEmpId,
       });
       const resolved = resolveCanonicalPathForRole(window.location.pathname, true, 'admin');
       if (
@@ -416,7 +476,7 @@ export default function App() {
           resolved.needsReplace)
       ) {
         window.history.replaceState(
-          { tab: activeTab, employeeId: selectedSheetEmployeeId },
+          { tab: activeTab, employeeId: activeEmpId },
           '',
           targetPath
         );
@@ -454,7 +514,12 @@ export default function App() {
 
       const resolved = resolveCanonicalPathForRole(window.location.pathname, true, 'admin');
       setActiveTab(resolved.tab);
-      setSelectedSheetEmployeeId(resolved.employeeId ?? null);
+      setSelectedSheetEmployeeId(
+        resolved.tab === 'employee-sheets' ? (resolved.employeeId ?? null) : null
+      );
+      setSelectedSalaryEmployeeId(
+        resolved.tab === 'salary' ? (resolved.employeeId ?? null) : null
+      );
       if (resolved.needsReplace) {
         window.history.replaceState(
           { tab: resolved.tab, employeeId: resolved.employeeId ?? null },
@@ -466,7 +531,7 @@ export default function App() {
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [isAuthenticated, sessionRole, activeTab, selectedSheetEmployeeId]);
+  }, [isAuthenticated, sessionRole, activeTab, selectedSheetEmployeeId, selectedSalaryEmployeeId]);
 
   // Keep browser tab title synchronized with the active route and role
   useEffect(() => {
@@ -527,6 +592,7 @@ export default function App() {
     setSessionAccount(FIXED_ADMIN_ACCOUNT);
     setActiveTab('dashboard');
     setSelectedSheetEmployeeId(null);
+    setSelectedSalaryEmployeeId(null);
     if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
       window.history.pushState({ isLoginPath: true }, '', '/login');
     }
@@ -891,6 +957,52 @@ export default function App() {
     }
   };
 
+  // Salary Payment Handlers (Admin-only)
+  const handleSaveSalaryPayment = async (payment: SalaryPayment, isEdit: boolean) => {
+    setIsSavingSalary(true);
+    try {
+      const res = await upsertSalaryPayment(payment, integrationConfig);
+      setSalaryPayments((prev) => [
+        res.payment,
+        ...prev.filter((item) => item.id !== res.payment.id),
+      ]);
+      showToast(
+        isEdit
+          ? `Updated ${res.payment.employeeName}'s ${res.payment.method} payment.`
+          : `Recorded ৳ ${res.payment.amount.toLocaleString('en-US')} (${res.payment.method}) for ${res.payment.employeeName}!`,
+        'success'
+      );
+
+      if (!isEdit && isGoogleSheetsConfigured(integrationConfig)) {
+        void notifySalaryPaymentWebhook(res.payment, integrationConfig).catch(() => {});
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to save salary payment.',
+        'error'
+      );
+      throw err;
+    } finally {
+      setIsSavingSalary(false);
+    }
+  };
+
+  const handleDeleteSalaryPayment = async (paymentId: string) => {
+    setIsSavingSalary(true);
+    try {
+      await deleteSalaryPayment(paymentId, integrationConfig);
+      setSalaryPayments((prev) => prev.filter((item) => item.id !== paymentId));
+      showToast('Salary payment entry deleted.', 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to delete salary payment.',
+        'error'
+      );
+    } finally {
+      setIsSavingSalary(false);
+    }
+  };
+
   const handleManualGoogleSheetsSync = async (
     recordsForDate: AttendanceRecord[],
     selectedDate: string
@@ -931,6 +1043,10 @@ export default function App() {
 
   const handleOpenEmployeeSheet = (emp: Employee) => {
     navigateToTab('employee-sheets', { employeeId: emp.id });
+  };
+
+  const handleOpenSalaryLedger = (emp: Employee) => {
+    navigateToTab('salary', { employeeId: emp.id });
   };
 
   const handleSyncAllEmployeeTabs = async () => {
@@ -1181,6 +1297,7 @@ export default function App() {
             activeTab === 'attendance' ? 'Daily Attendance' :
             activeTab === 'applications' ? 'Applications & Leave' :
             activeTab === 'employee-sheets' ? 'Employee Sheets' :
+            activeTab === 'salary' ? 'Salary & Payouts' :
             activeTab === 'employees' ? 'Employee Directory' :
             activeTab === 'analytics' ? 'Analytics & Reports' : 'Settings'
           }
@@ -1343,6 +1460,24 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'salary' && (
+            <SalaryView
+              employees={employees}
+              salaryPayments={salaryPayments}
+              companySettings={companySettings}
+              selectedEmployeeId={selectedSalaryEmployeeId}
+              onSelectEmployeeId={(empId) =>
+                navigateToTab('salary', { employeeId: empId })
+              }
+              globalSearchQuery={searchQuery}
+              adminName={adminAccount.name}
+              isSaving={isSavingSalary}
+              onSavePayment={handleSaveSalaryPayment}
+              onDeletePayment={handleDeleteSalaryPayment}
+              showToast={showToast}
+            />
+          )}
+
           {activeTab === 'employees' && (
             <EmployeeList
               employees={employees}
@@ -1423,6 +1558,7 @@ export default function App() {
         attendanceRecords={attendanceRecords}
         publicPortalUrl={companySettings.publicPortalUrl}
         onOpenEmployeeSheet={handleOpenEmployeeSheet}
+        onOpenSalaryLedger={handleOpenSalaryLedger}
         showToast={showToast}
       />
 

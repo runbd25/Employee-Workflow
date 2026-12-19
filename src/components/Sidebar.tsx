@@ -9,6 +9,7 @@ import {
   Settings,
   LogOut,
   X,
+  Wallet,
 } from 'lucide-react';
 import { getInitials } from '../services/auth';
 import { AppTab, buildRoutePath } from '../utils/routing';
@@ -64,6 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       count: pendingApplicationsCount > 0 ? pendingApplicationsCount : undefined,
     },
     { id: 'employee-sheets', label: 'Employee Sheets', icon: FileSpreadsheet },
+    { id: 'salary', label: 'Salary & Payouts', icon: Wallet },
     { id: 'employees', label: 'Employee List', icon: Users, count: employeeCount },
   ];
 

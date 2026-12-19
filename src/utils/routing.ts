@@ -5,6 +5,7 @@ export type AppTab =
   | 'attendance'
   | 'applications'
   | 'employee-sheets'
+  | 'salary'
   | 'employees'
   | 'analytics'
   | 'settings';
@@ -26,6 +27,7 @@ export const TAB_ROUTE_PATHS: Record<AppTab, string> = {
   attendance: '/daily-attendance',
   applications: '/applications',
   'employee-sheets': '/employee-sheets',
+  salary: '/salary',
   employees: '/employee-list',
   analytics: '/analytics',
   settings: '/settings',
@@ -36,6 +38,7 @@ const TAB_PAGE_TITLES: Record<AppTab, string> = {
   attendance: 'Daily Attendance',
   applications: 'Applications & Leave',
   'employee-sheets': 'Employee Sheets',
+  salary: 'Salary & Payouts',
   employees: 'Employee List',
   analytics: 'Analytics & Reports',
   settings: 'Settings',
@@ -49,7 +52,11 @@ function normalizePathname(rawPathname: string): string {
 
 export function buildRoutePath(tab: AppTab, options?: { employeeId?: string | null }): string {
   const basePath = TAB_ROUTE_PATHS[tab] || TAB_ROUTE_PATHS.dashboard;
-  if (tab === 'employee-sheets' && options?.employeeId && options.employeeId.trim()) {
+  if (
+    (tab === 'employee-sheets' || tab === 'salary') &&
+    options?.employeeId &&
+    options.employeeId.trim()
+  ) {
     return `${basePath}/${encodeURIComponent(options.employeeId.trim())}`;
   }
   return basePath;
@@ -119,6 +126,40 @@ export function parsePathname(rawPathname: string): ParsedAppRoute {
     const canonical = buildRoutePath('employee-sheets', { employeeId: cleanId });
     return {
       tab: 'employee-sheets',
+      employeeId: cleanId,
+      isLoginPath: false,
+      needsCanonicalReplace: normalized !== canonical,
+    };
+  }
+
+  if (lower === '/salary' || lower === '/payroll' || lower === '/salaries') {
+    return {
+      tab: 'salary',
+      isLoginPath: false,
+      needsCanonicalReplace: normalized !== '/salary',
+    };
+  }
+
+  if (lower.startsWith('/salary/')) {
+    const rawSegment = normalized.slice('/salary/'.length);
+    const firstPart = rawSegment.split('/')[0] || '';
+    let decodedId = firstPart;
+    try {
+      decodedId = decodeURIComponent(firstPart);
+    } catch {
+      decodedId = firstPart;
+    }
+    const cleanId = decodedId.trim();
+    if (!cleanId) {
+      return {
+        tab: 'salary',
+        isLoginPath: false,
+        needsCanonicalReplace: true,
+      };
+    }
+    const canonical = buildRoutePath('salary', { employeeId: cleanId });
+    return {
+      tab: 'salary',
       employeeId: cleanId,
       isLoginPath: false,
       needsCanonicalReplace: normalized !== canonical,
