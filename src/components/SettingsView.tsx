@@ -491,10 +491,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </div>
               <p className="text-[11px] text-slate-400 leading-snug">
-                Creates main <code className="text-emerald-300">Employees</code> &amp;{' '}
-                <code className="text-emerald-300">Attendance</code> sheets plus a separate formatted tab
-                per employee with live total formulas and duplicate-date blocking. Paste into Apps
-                Script and deploy a new Web App version.
+                Creates main <code className="text-emerald-300">Employees</code>,{' '}
+                <code className="text-emerald-300">Attendance</code> &amp;{' '}
+                <code className="text-emerald-300">Salary Payments</code> sheets plus a tab per
+                employee. Updates edited salary payments in place by Payment ID (no re-entry) and
+                blocks duplicate TrxIDs. Paste into Apps Script and deploy a new Web App version.
               </p>
               <pre className="text-[11px] font-mono text-slate-300 overflow-x-auto max-h-44 leading-relaxed">
                 {GOOGLE_APPS_SCRIPT_SNIPPET}

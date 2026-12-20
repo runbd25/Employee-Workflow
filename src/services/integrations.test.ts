@@ -22,6 +22,7 @@ import {
   isRlsPermissionError,
   isMissingColumnError,
   buildLegacyEmployeeRow,
+  EXTENDED_EMPLOYEE_COLUMNS,
   FULL_EMPLOYEE_COLUMNS,
   BASE_EMPLOYEE_COLUMNS,
   CORE_EMPLOYEE_COLUMNS,
@@ -382,5 +383,39 @@ test('Google Sheets attendance enrichment & employee_sheet_init payload support 
 
   assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes("data.type === 'employee_sheet_init'"));
   assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('ensureEmployeeTab_'));
+});
+
+test('Supabase extended employee payout columns fallback and Apps Script salary upsert/dedupe work', () => {
+  const empWithPayout: Employee = {
+    ...sampleEmployee,
+    preferredPaymentMethod: 'Nagad',
+    bkashNumber: '01711111111',
+    nagadNumber: '01922222222',
+    rocketNumber: '01833333333',
+    bankAccount: 'City Bank 12345',
+  };
+
+  const row = mapEmployeeToRow(empWithPayout);
+  assert.equal(row.preferred_payment_method, 'Nagad');
+  assert.equal(row.bkash_number, '01711111111');
+  assert.equal(row.nagad_number, '01922222222');
+  assert.equal(row.rocket_number, '01833333333');
+  assert.equal(row.bank_account, 'City Bank 12345');
+
+  const mappedBack = mapRowToEmployee(row);
+  assert.deepEqual(mappedBack, empWithPayout);
+
+  const fullFallback = buildLegacyEmployeeRow(row, 'full');
+  assert.equal('preferred_payment_method' in fullFallback, false);
+  assert.equal('bkash_number' in fullFallback, false);
+  assert.equal('father_name' in fullFallback, true);
+  assert.ok(EXTENDED_EMPLOYEE_COLUMNS.includes('bkash_number'));
+  assert.ok(!FULL_EMPLOYEE_COLUMNS.includes('bkash_number'));
+
+  // Apps Script salary_payment must upsert in place by Payment ID, handle delete, and reject duplicate TrxID
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes("action === 'delete'"));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('salSheet.deleteRow'));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('salSheet.getRange(existingRowIndex + 1, 1, 1, salRow.length).setValues'));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('duplicate: true'));
 });
 

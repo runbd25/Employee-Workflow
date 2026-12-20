@@ -3,15 +3,20 @@ import { Employee, PaymentMethod, SalaryPayment } from '../types';
 import {
   PAYMENT_METHODS,
   buildQuickAmountPresets,
+  buildUssdDialHref,
   computeEmployeeSalarySummary,
   createSalaryPaymentId,
+  findDuplicateTransactionPayment,
+  formatPaymentDateDisplay,
   formatSalaryMonthLabel,
+  getEmployeeAccountForMethod,
+  getEmployeePreferredMethod,
   getPaymentMethodMeta,
   validateSalaryPaymentInput,
 } from '../utils/salaryUtils';
 import { formatBDT } from '../utils/attendanceUtils';
 import { getDateString } from '../data/initialData';
-import { X, Save, Loader2, AlertCircle, Wallet, Calendar, Hash, Phone, FileText } from 'lucide-react';
+import { X, Save, Loader2, AlertCircle, Wallet, Calendar, Hash, Phone, FileText, Copy, Check, PhoneCall } from 'lucide-react';
 
 interface SalaryPaymentModalProps {
   isOpen: boolean;
@@ -47,6 +52,7 @@ export const SalaryPaymentModal: React.FC<SalaryPaymentModalProps> = ({
   const [transactionId, setTransactionId] = useState<string>('');
   const [note, setNote] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const [copiedAccount, setCopiedAccount] = useState<boolean>(false);
 
   const selectableEmployees = useMemo(() => {
     const active = employees.filter((e) => e.status !== 'Inactive');
@@ -79,14 +85,16 @@ export const SalaryPaymentModal: React.FC<SalaryPaymentModalProps> = ({
         ? defaultEmployeeId
         : selectableEmployees[0]?.id) || '';
     const initialEmp = employees.find((e) => e.id === initialEmpId);
+    const initialMethod = getEmployeePreferredMethod(initialEmp);
     setEmployeeId(initialEmpId);
     setSalaryMonth(defaultSalaryMonth);
     setPaymentDate(getDateString(0));
     setAmountInput('');
-    setMethod('bKash');
-    setAccountNumber(initialEmp?.phone || '');
+    setMethod(initialMethod);
+    setAccountNumber(getEmployeeAccountForMethod(initialEmp, initialMethod));
     setTransactionId('');
     setNote('');
+    setCopiedAccount(false);
   }, [isOpen, paymentToEdit, defaultEmployeeId, defaultSalaryMonth, employees, selectableEmployees]);
 
   const selectedEmployee = useMemo(
@@ -127,26 +135,48 @@ export const SalaryPaymentModal: React.FC<SalaryPaymentModalProps> = ({
     : 0;
 
   const methodMeta = getPaymentMethodMeta(method);
+  const ussdHref = buildUssdDialHref(methodMeta.ussdCode);
+  const duplicateTrxMatch = useMemo(
+    () => findDuplicateTransactionPayment(allPayments, transactionId, paymentToEdit?.id),
+    [allPayments, transactionId, paymentToEdit?.id]
+  );
 
   if (!isOpen) return null;
 
   const handleEmployeeChange = (nextId: string) => {
     setEmployeeId(nextId);
     const nextEmp = employees.find((e) => e.id === nextId);
-    if (nextEmp && method !== 'Cash' && method !== 'Bank') {
-      setAccountNumber(nextEmp.phone || '');
-    }
+    const preferredMethod = getEmployeePreferredMethod(nextEmp);
+    setMethod(preferredMethod);
+    setAccountNumber(getEmployeeAccountForMethod(nextEmp, preferredMethod));
+    setCopiedAccount(false);
     setErrorMsg('');
   };
 
   const handleMethodChange = (nextMethod: PaymentMethod) => {
     setMethod(nextMethod);
+    setCopiedAccount(false);
     if (nextMethod === 'Cash') {
-      if (selectedEmployee && accountNumber === selectedEmployee.phone) {
-        setAccountNumber('');
-      }
-    } else if (nextMethod !== 'Bank' && !accountNumber.trim() && selectedEmployee?.phone) {
-      setAccountNumber(selectedEmployee.phone);
+      setAccountNumber('');
+      return;
+    }
+    const savedForMethod = getEmployeeAccountForMethod(selectedEmployee, nextMethod);
+    if (savedForMethod) {
+      setAccountNumber(savedForMethod);
+    } else if (nextMethod === 'Bank') {
+      setAccountNumber('');
+    }
+  };
+
+  const handleCopyAccountNumber = async () => {
+    const clean = accountNumber.trim();
+    if (!clean) return;
+    try {
+      await navigator.clipboard.writeText(clean);
+      setCopiedAccount(true);
+      setTimeout(() => setCopiedAccount(false), 2000);
+    } catch {
+      setErrorMsg('Could not copy number. Please copy it manually.');
     }
   };
 
@@ -164,6 +194,13 @@ export const SalaryPaymentModal: React.FC<SalaryPaymentModalProps> = ({
 
     if (!validation.valid) {
       setErrorMsg(validation.error || 'Please check the payment details.');
+      return;
+    }
+
+    if (duplicateTrxMatch) {
+      setErrorMsg(
+        `Duplicate TrxID "${transactionId.trim()}" already recorded for ${duplicateTrxMatch.employeeName} on ${formatPaymentDateDisplay(duplicateTrxMatch.paymentDate)} (${formatBDT(duplicateTrxMatch.amount)}).`
+      );
       return;
     }
 
@@ -423,17 +460,49 @@ export const SalaryPaymentModal: React.FC<SalaryPaymentModalProps> = ({
                     : `${method} Number`}
                 <span className="text-slate-400 font-normal"> (optional)</span>
               </label>
-              <div className="relative">
-                <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="salary-account"
-                  type="text"
-                  placeholder={methodMeta.requiresAccountHint}
-                  value={accountNumber}
-                  onChange={(e) => setAccountNumber(e.target.value)}
-                  className="w-full h-9 bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white rounded-lg pl-9 pr-3 text-xs sm:text-sm font-mono tabular-nums text-slate-900 outline-none"
-                />
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1 min-w-0">
+                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="salary-account"
+                    type="text"
+                    placeholder={methodMeta.requiresAccountHint}
+                    value={accountNumber}
+                    onChange={(e) => {
+                      setAccountNumber(e.target.value);
+                      setCopiedAccount(false);
+                    }}
+                    className="w-full h-9 bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white rounded-lg pl-9 pr-3 text-xs sm:text-sm font-mono tabular-nums text-slate-900 outline-none"
+                  />
+                </div>
+                {method !== 'Cash' && accountNumber.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyAccountNumber()}
+                    aria-label="Copy payout number"
+                    title="Copy number"
+                    className={`h-9 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                      copiedAccount
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {copiedAccount ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span className="hidden sm:inline">{copiedAccount ? 'Copied' : 'Copy'}</span>
+                  </button>
+                )}
               </div>
+              {method !== 'Cash' && ussdHref && (
+                <div className="pt-0.5">
+                  <a
+                    href={ussdHref}
+                    className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded border transition-colors ${methodMeta.chipClass} hover:opacity-90`}
+                  >
+                    <PhoneCall className="w-3 h-3" />
+                    <span>Dial {method} ({methodMeta.ussdCode})</span>
+                  </a>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -451,11 +520,35 @@ export const SalaryPaymentModal: React.FC<SalaryPaymentModalProps> = ({
                   type="text"
                   placeholder={methodMeta.requiresTrxHint}
                   value={transactionId}
-                  onChange={(e) => setTransactionId(e.target.value)}
-                  className="w-full h-9 bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white rounded-lg pl-9 pr-3 text-xs sm:text-sm font-mono text-slate-900 outline-none"
+                  onChange={(e) => {
+                    setTransactionId(e.target.value);
+                    setErrorMsg('');
+                  }}
+                  aria-invalid={Boolean(duplicateTrxMatch)}
+                  className={`w-full h-9 bg-slate-50 border rounded-lg pl-9 pr-3 text-xs sm:text-sm font-mono text-slate-900 outline-none focus:bg-white ${
+                    duplicateTrxMatch
+                      ? 'border-rose-400 focus:border-rose-500 bg-rose-50/40'
+                      : 'border-slate-200 focus:border-indigo-500'
+                  }`}
                 />
               </div>
+              {duplicateTrxMatch && (
+                <p
+                  role="alert"
+                  className="text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2 py-1 leading-snug"
+                >
+                  Duplicate TrxID! Already used for {duplicateTrxMatch.employeeName} (
+                  {formatPaymentDateDisplay(duplicateTrxMatch.paymentDate)},{' '}
+                  {formatBDT(duplicateTrxMatch.amount)}).
+                </p>
+              )}
             </div>
+
+            {method !== 'Cash' && ussdHref && (
+              <p className="sm:col-span-2 text-[11px] text-slate-400 -mt-1">
+                Web browsers cannot pre-fill inside {method} apps automatically — copy the number or dial {methodMeta.ussdCode}, then paste the TrxID here.
+              </p>
+            )}
           </div>
 
           {/* Note */}
@@ -514,8 +607,8 @@ export const SalaryPaymentModal: React.FC<SalaryPaymentModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSaving || selectableEmployees.length === 0}
-              className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              disabled={isSaving || selectableEmployees.length === 0 || Boolean(duplicateTrxMatch)}
+              className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
               {isSaving ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

@@ -154,6 +154,11 @@ export function sanitizeEmployeesForSalary(employees: Employee[]): Employee[] {
     address: '',
     status: emp.status,
     avatarUrl: emp.avatarUrl || '',
+    preferredPaymentMethod: emp.preferredPaymentMethod,
+    bkashNumber: emp.bkashNumber || '',
+    nagadNumber: emp.nagadNumber || '',
+    rocketNumber: emp.rocketNumber || '',
+    bankAccount: emp.bankAccount || '',
   }));
 }
 
@@ -376,6 +381,11 @@ export function buildEmployeesCsvContent(employees: Employee[]): string {
     'Hired Date',
     'Monthly Salary (BDT)',
     'Status',
+    'Preferred Payout Method',
+    'bKash Number',
+    'Nagad Number',
+    'Rocket Number',
+    'Bank Account',
   ];
 
   const rows = employees.map((e) => [
@@ -391,6 +401,11 @@ export function buildEmployeesCsvContent(employees: Employee[]): string {
     e.hiredDate,
     escapeCsvCell(formatBDT(e.salary)),
     e.status,
+    escapeCsvCell(e.preferredPaymentMethod || ''),
+    escapeCsvCell(e.bkashNumber || ''),
+    escapeCsvCell(e.nagadNumber || ''),
+    escapeCsvCell(e.rocketNumber || ''),
+    escapeCsvCell(e.bankAccount || ''),
   ]);
 
   return [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');

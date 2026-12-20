@@ -14,8 +14,14 @@ import {
   Trash2,
   Download,
   FileSpreadsheet,
+  Wallet,
 } from 'lucide-react';
 import { formatBDT } from '../utils/attendanceUtils';
+import {
+  getEmployeeAccountForMethod,
+  getEmployeePreferredMethod,
+  getPaymentMethodMeta,
+} from '../utils/salaryUtils';
 import { EmployeeAvatar } from './EmployeeAvatar';
 
 interface EmployeeListProps {
@@ -307,6 +313,33 @@ export const EmployeeList: React.FC<EmployeeListProps> = ({
                         {emp.phone || '—'}
                       </span>
                     </div>
+                    {(() => {
+                      const hasSavedPayout =
+                        Boolean(emp.preferredPaymentMethod) ||
+                        Boolean((emp.bkashNumber || '').trim()) ||
+                        Boolean((emp.nagadNumber || '').trim()) ||
+                        Boolean((emp.rocketNumber || '').trim()) ||
+                        Boolean((emp.bankAccount || '').trim());
+                      if (!hasSavedPayout) return null;
+                      const prefMethod = getEmployeePreferredMethod(emp);
+                      const prefMeta = getPaymentMethodMeta(prefMethod);
+                      const prefAccount = getEmployeeAccountForMethod(emp, prefMethod);
+                      return (
+                        <div className="flex items-center gap-2 min-w-0 pt-0.5">
+                          <Wallet className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span
+                            className={`text-[11px] font-medium px-1.5 py-0.5 rounded border shrink-0 ${prefMeta.chipClass}`}
+                          >
+                            {prefMeta.label}
+                          </span>
+                          {prefAccount && (
+                            <span className="truncate font-mono text-[11px] text-slate-600 tabular-nums">
+                              {prefAccount}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

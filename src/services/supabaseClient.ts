@@ -1,6 +1,14 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { AttendanceRecord, AttendanceStatus, Employee, EmploymentStatus, IntegrationConfig } from '../types';
+import {
+  AttendanceRecord,
+  AttendanceStatus,
+  Employee,
+  EmploymentStatus,
+  IntegrationConfig,
+  PaymentMethod,
+} from '../types';
 import { getIntegrationConfig, isSupabaseConfigured } from './integrations';
+import { normalizePaymentMethod, PAYMENT_METHOD_ORDER } from '../utils/salaryUtils';
 
 export interface SupabaseEmployeeRow {
   id: string;
@@ -17,6 +25,99 @@ export interface SupabaseEmployeeRow {
   address: string;
   status: string;
   photo_url: string;
+  preferred_payment_method?: string | null;
+  bkash_number?: string | null;
+  nagad_number?: string | null;
+  rocket_number?: string | null;
+  bank_account?: string | null;
+}
+
+export interface EmployeePayoutCacheEntry {
+  preferredPaymentMethod?: PaymentMethod;
+  bkashNumber?: string;
+  nagadNumber?: string;
+  rocketNumber?: string;
+  bankAccount?: string;
+}
+
+export const EMPLOYEE_PAYOUT_CACHE_KEY = 'workforce_employee_payout_methods_v1';
+
+export function readEmployeePayoutCache(): Record<string, EmployeePayoutCacheEntry> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(EMPLOYEE_PAYOUT_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, EmployeePayoutCacheEntry>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeEmployeePayoutCache(map: Record<string, EmployeePayoutCacheEntry>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(EMPLOYEE_PAYOUT_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors safely
+  }
+}
+
+export function saveEmployeePayoutToCache(employee: Employee): void {
+  const hasAny =
+    Boolean(employee.preferredPaymentMethod) ||
+    Boolean((employee.bkashNumber || '').trim()) ||
+    Boolean((employee.nagadNumber || '').trim()) ||
+    Boolean((employee.rocketNumber || '').trim()) ||
+    Boolean((employee.bankAccount || '').trim());
+  const cache = readEmployeePayoutCache();
+  if (!hasAny) {
+    if (employee.id in cache) {
+      delete cache[employee.id];
+      writeEmployeePayoutCache(cache);
+    }
+    return;
+  }
+  cache[employee.id] = {
+    preferredPaymentMethod: employee.preferredPaymentMethod,
+    bkashNumber: (employee.bkashNumber || '').trim(),
+    nagadNumber: (employee.nagadNumber || '').trim(),
+    rocketNumber: (employee.rocketNumber || '').trim(),
+    bankAccount: (employee.bankAccount || '').trim(),
+  };
+  writeEmployeePayoutCache(cache);
+}
+
+export function removeEmployeePayoutFromCache(employeeId: string): void {
+  const cache = readEmployeePayoutCache();
+  if (employeeId in cache) {
+    delete cache[employeeId];
+    writeEmployeePayoutCache(cache);
+  }
+}
+
+export function mergeEmployeeWithPayoutCache(
+  employee: Employee,
+  cache: Record<string, EmployeePayoutCacheEntry> = readEmployeePayoutCache()
+): Employee {
+  const cached = cache[employee.id];
+  if (!cached) return employee;
+  const preferredPaymentMethod =
+    employee.preferredPaymentMethod || cached.preferredPaymentMethod;
+  const bkashNumber = (employee.bkashNumber || '').trim() || cached.bkashNumber || '';
+  const nagadNumber = (employee.nagadNumber || '').trim() || cached.nagadNumber || '';
+  const rocketNumber = (employee.rocketNumber || '').trim() || cached.rocketNumber || '';
+  const bankAccount = (employee.bankAccount || '').trim() || cached.bankAccount || '';
+  return {
+    ...employee,
+    ...(preferredPaymentMethod ? { preferredPaymentMethod } : {}),
+    ...(bkashNumber ? { bkashNumber } : {}),
+    ...(nagadNumber ? { nagadNumber } : {}),
+    ...(rocketNumber ? { rocketNumber } : {}),
+    ...(bankAccount ? { bankAccount } : {}),
+  };
 }
 
 export interface SupabaseAttendanceRow {
@@ -34,6 +135,17 @@ export interface SupabaseAttendanceRow {
 export function mapRowToEmployee(row: SupabaseEmployeeRow): Employee {
   const validStatus: EmploymentStatus =
     row.status === 'Inactive' || row.status === 'On Leave' ? row.status : 'Active';
+  const rawMethod = (row.preferred_payment_method || '').trim();
+  const normalizedMethod = rawMethod ? normalizePaymentMethod(rawMethod) : undefined;
+  const validMethod =
+    normalizedMethod && PAYMENT_METHOD_ORDER.includes(normalizedMethod)
+      ? normalizedMethod
+      : undefined;
+  const bkashNumber = (row.bkash_number || '').trim();
+  const nagadNumber = (row.nagad_number || '').trim();
+  const rocketNumber = (row.rocket_number || '').trim();
+  const bankAccount = (row.bank_account || '').trim();
+
   return {
     id: row.id,
     name: row.name,
@@ -49,6 +161,11 @@ export function mapRowToEmployee(row: SupabaseEmployeeRow): Employee {
     address: row.address || '',
     status: validStatus,
     avatarUrl: row.photo_url || '',
+    ...(validMethod ? { preferredPaymentMethod: validMethod } : {}),
+    ...(bkashNumber ? { bkashNumber } : {}),
+    ...(nagadNumber ? { nagadNumber } : {}),
+    ...(rocketNumber ? { rocketNumber } : {}),
+    ...(bankAccount ? { bankAccount } : {}),
   };
 }
 
@@ -68,6 +185,11 @@ export function mapEmployeeToRow(emp: Employee): SupabaseEmployeeRow {
     address: emp.address,
     status: emp.status,
     photo_url: emp.avatarUrl,
+    preferred_payment_method: emp.preferredPaymentMethod || '',
+    bkash_number: (emp.bkashNumber || '').trim(),
+    nagad_number: (emp.nagadNumber || '').trim(),
+    rocket_number: (emp.rocketNumber || '').trim(),
+    bank_account: (emp.bankAccount || '').trim(),
   };
 }
 
@@ -122,6 +244,8 @@ export function formatSupabaseError(
   return fallback;
 }
 
+export const EXTENDED_EMPLOYEE_COLUMNS =
+  'id, name, father_name, mother_name, nid, role, department, hired_date, email, phone, salary, address, status, photo_url, preferred_payment_method, bkash_number, nagad_number, rocket_number, bank_account';
 export const FULL_EMPLOYEE_COLUMNS =
   'id, name, father_name, mother_name, nid, role, department, hired_date, email, phone, salary, address, status, photo_url';
 export const BASE_EMPLOYEE_COLUMNS =
@@ -145,9 +269,20 @@ export function isMissingColumnError(
 
 export function buildLegacyEmployeeRow(
   row: SupabaseEmployeeRow,
-  tier: 'base' | 'core'
+  tier: 'full' | 'base' | 'core'
 ): Partial<SupabaseEmployeeRow> {
-  const { father_name: _f, mother_name: _m, nid: _n, photo_url, ...core } = row;
+  const {
+    preferred_payment_method: _pm,
+    bkash_number: _bk,
+    nagad_number: _ng,
+    rocket_number: _rk,
+    bank_account: _ba,
+    ...fullWithoutPayout
+  } = row;
+  if (tier === 'full') {
+    return fullWithoutPayout;
+  }
+  const { father_name: _f, mother_name: _m, nid: _n, photo_url, ...core } = fullWithoutPayout;
   if (tier === 'core') {
     return core;
   }
@@ -223,7 +358,12 @@ export async function fetchEmployeesFromSupabase(): Promise<Employee[]> {
     throw new Error('Supabase is not configured.');
   }
 
-  const columnTiers = [FULL_EMPLOYEE_COLUMNS, BASE_EMPLOYEE_COLUMNS, CORE_EMPLOYEE_COLUMNS];
+  const columnTiers = [
+    EXTENDED_EMPLOYEE_COLUMNS,
+    FULL_EMPLOYEE_COLUMNS,
+    BASE_EMPLOYEE_COLUMNS,
+    CORE_EMPLOYEE_COLUMNS,
+  ];
   const startIndex = Math.min(cachedEmployeeTierIndex, columnTiers.length - 1);
   let lastError: { message?: string; details?: string; hint?: string; code?: string } | null = null;
   let lastStatus: number | undefined;
@@ -237,7 +377,9 @@ export async function fetchEmployeesFromSupabase(): Promise<Employee[]> {
 
     if (!error) {
       cachedEmployeeTierIndex = i;
-      return (data as unknown as SupabaseEmployeeRow[] | null)?.map(mapRowToEmployee) || [];
+      const cache = readEmployeePayoutCache();
+      const mapped = (data as unknown as SupabaseEmployeeRow[] | null)?.map(mapRowToEmployee) || [];
+      return mapped.map((emp) => mergeEmployeeWithPayoutCache(emp, cache));
     }
 
     lastError = error;
@@ -255,9 +397,11 @@ export async function insertEmployeeToSupabase(employee: Employee): Promise<Empl
   if (!client) {
     throw new Error('Supabase is not configured.');
   }
+  saveEmployeePayoutToCache(employee);
   const fullRow = mapEmployeeToRow(employee);
   const attempts: Array<{ row: Partial<SupabaseEmployeeRow>; columns: string }> = [
-    { row: fullRow, columns: FULL_EMPLOYEE_COLUMNS },
+    { row: fullRow, columns: EXTENDED_EMPLOYEE_COLUMNS },
+    { row: buildLegacyEmployeeRow(fullRow, 'full'), columns: FULL_EMPLOYEE_COLUMNS },
     { row: buildLegacyEmployeeRow(fullRow, 'base'), columns: BASE_EMPLOYEE_COLUMNS },
     { row: buildLegacyEmployeeRow(fullRow, 'core'), columns: CORE_EMPLOYEE_COLUMNS },
   ];
@@ -277,7 +421,10 @@ export async function insertEmployeeToSupabase(employee: Employee): Promise<Empl
     if (!error) {
       cachedEmployeeTierIndex = i;
       const insertedRow = Array.isArray(data) ? data[0] : data;
-      return insertedRow ? mapRowToEmployee(insertedRow as unknown as SupabaseEmployeeRow) : employee;
+      const mapped = insertedRow
+        ? mapRowToEmployee(insertedRow as unknown as SupabaseEmployeeRow)
+        : employee;
+      return mergeEmployeeWithPayoutCache(mapped);
     }
 
     lastError = error;
@@ -295,9 +442,11 @@ export async function updateEmployeeInSupabase(employee: Employee): Promise<Empl
   if (!client) {
     throw new Error('Supabase is not configured.');
   }
+  saveEmployeePayoutToCache(employee);
   const fullRow = mapEmployeeToRow(employee);
   const attempts: Array<{ row: Partial<SupabaseEmployeeRow>; columns: string }> = [
-    { row: fullRow, columns: FULL_EMPLOYEE_COLUMNS },
+    { row: fullRow, columns: EXTENDED_EMPLOYEE_COLUMNS },
+    { row: buildLegacyEmployeeRow(fullRow, 'full'), columns: FULL_EMPLOYEE_COLUMNS },
     { row: buildLegacyEmployeeRow(fullRow, 'base'), columns: BASE_EMPLOYEE_COLUMNS },
     { row: buildLegacyEmployeeRow(fullRow, 'core'), columns: CORE_EMPLOYEE_COLUMNS },
   ];
@@ -318,7 +467,10 @@ export async function updateEmployeeInSupabase(employee: Employee): Promise<Empl
     if (!error) {
       cachedEmployeeTierIndex = i;
       const updatedRow = Array.isArray(data) ? data[0] : data;
-      return updatedRow ? mapRowToEmployee(updatedRow as unknown as SupabaseEmployeeRow) : employee;
+      const mapped = updatedRow
+        ? mapRowToEmployee(updatedRow as unknown as SupabaseEmployeeRow)
+        : employee;
+      return mergeEmployeeWithPayoutCache(mapped);
     }
 
     lastError = error;
@@ -340,6 +492,7 @@ export async function deleteEmployeeFromSupabase(employeeId: string): Promise<vo
   if (error) {
     throw new Error(error.message || 'Failed to delete employee from Supabase.');
   }
+  removeEmployeePayoutFromCache(employeeId);
 }
 
 export async function fetchAttendanceFromSupabase(): Promise<AttendanceRecord[]> {
@@ -485,6 +638,13 @@ export async function testSupabaseConnection(
   }
 }
 
+export const EMPLOYEE_PAYOUT_COLUMNS_SQL = `-- Optional: run to sync per-employee payout methods & numbers across devices
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS preferred_payment_method TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS bkash_number TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS nagad_number TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS rocket_number TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS bank_account TEXT DEFAULT '';`;
+
 export const SUPABASE_SCHEMA_SQL = `-- Run this in your Supabase SQL Editor (safe to re-run on existing tables)
 CREATE TABLE IF NOT EXISTS employees (
   id TEXT PRIMARY KEY,
@@ -500,12 +660,22 @@ CREATE TABLE IF NOT EXISTS employees (
   salary NUMERIC DEFAULT 0,
   address TEXT DEFAULT '',
   status TEXT DEFAULT 'Active',
-  photo_url TEXT DEFAULT ''
+  photo_url TEXT DEFAULT '',
+  preferred_payment_method TEXT DEFAULT '',
+  bkash_number TEXT DEFAULT '',
+  nagad_number TEXT DEFAULT '',
+  rocket_number TEXT DEFAULT '',
+  bank_account TEXT DEFAULT ''
 );
 
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS father_name TEXT DEFAULT '';
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS mother_name TEXT DEFAULT '';
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS nid TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS preferred_payment_method TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS bkash_number TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS nagad_number TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS rocket_number TEXT DEFAULT '';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS bank_account TEXT DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS attendance (
   id TEXT PRIMARY KEY,

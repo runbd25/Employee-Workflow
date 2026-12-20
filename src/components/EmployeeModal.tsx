@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Employee, Department, EmploymentStatus } from '../types';
-import { X, User, Mail, Phone, Calendar, MapPin, Upload, Link2, Trash2, Loader2, IdCard } from 'lucide-react';
+import { Employee, Department, EmploymentStatus, PaymentMethod } from '../types';
+import { X, User, Mail, Phone, Calendar, MapPin, Upload, Link2, Trash2, Loader2, IdCard, Wallet } from 'lucide-react';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { compressImageFileToDataUrl } from '../utils/imageUtils';
+import { PAYMENT_METHODS } from '../utils/salaryUtils';
 
 interface EmployeeModalProps {
   isOpen: boolean;
@@ -38,6 +39,11 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
     address: '',
     status: 'Active',
     avatarUrl: '',
+    preferredPaymentMethod: 'bKash',
+    bkashNumber: '',
+    nagadNumber: '',
+    rocketNumber: '',
+    bankAccount: '',
   });
 
   useEffect(() => {
@@ -48,6 +54,11 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
         fatherName: employeeToEdit.fatherName || '',
         motherName: employeeToEdit.motherName || '',
         nid: employeeToEdit.nid || '',
+        preferredPaymentMethod: employeeToEdit.preferredPaymentMethod || 'bKash',
+        bkashNumber: employeeToEdit.bkashNumber || '',
+        nagadNumber: employeeToEdit.nagadNumber || '',
+        rocketNumber: employeeToEdit.rocketNumber || '',
+        bankAccount: employeeToEdit.bankAccount || '',
       });
       const url = (employeeToEdit.avatarUrl || '').trim();
       setShowUrlInput(Boolean(url && !url.startsWith('data:')));
@@ -66,6 +77,11 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
         address: '',
         status: 'Active',
         avatarUrl: '',
+        preferredPaymentMethod: 'bKash',
+        bkashNumber: '',
+        nagadNumber: '',
+        rocketNumber: '',
+        bankAccount: '',
       });
       setShowUrlInput(false);
     }
@@ -119,6 +135,11 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
       address: (formData.address || '').trim() || 'Dhaka, Bangladesh',
       status: (formData.status as EmploymentStatus) || 'Active',
       avatarUrl: (formData.avatarUrl || '').trim(),
+      preferredPaymentMethod: (formData.preferredPaymentMethod as PaymentMethod) || 'bKash',
+      bkashNumber: (formData.bkashNumber || '').trim(),
+      nagadNumber: (formData.nagadNumber || '').trim(),
+      rocketNumber: (formData.rocketNumber || '').trim(),
+      bankAccount: (formData.bankAccount || '').trim(),
     };
 
     onSave(employeeObj);
@@ -443,6 +464,113 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                 onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                 className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white text-sm text-slate-900 rounded-lg pl-9 pr-3 py-2 outline-none transition-all"
               />
+            </div>
+          </div>
+
+          {/* Payout Method & Numbers */}
+          <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-3.5">
+            <div className="flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-indigo-600 shrink-0" />
+              <div>
+                <p className="text-xs font-semibold text-slate-800">
+                  Payout Method &amp; Account Numbers
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Auto-fills when recording salary installments for this employee
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-medium text-slate-600 block">
+                Preferred Method
+              </span>
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                {PAYMENT_METHODS.map((pm) => {
+                  const active = (formData.preferredPaymentMethod || 'bKash') === pm.value;
+                  return (
+                    <button
+                      key={pm.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          preferredPaymentMethod: pm.value,
+                        }))
+                      }
+                      className={`px-2 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        active
+                          ? pm.activeButtonClass
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {pm.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label htmlFor="emp-bkash" className="text-[11px] font-medium text-pink-700">
+                  bKash Number (বিকাশ)
+                </label>
+                <input
+                  id="emp-bkash"
+                  type="text"
+                  inputMode="tel"
+                  placeholder="e.g. 017XXXXXXXX"
+                  value={formData.bkashNumber || ''}
+                  onChange={(e) => setFormData({ ...formData, bkashNumber: e.target.value })}
+                  className="w-full bg-white border border-slate-200 focus:border-pink-500 text-xs sm:text-sm font-mono tabular-nums text-slate-900 rounded-lg px-3 py-2 outline-none transition-all"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="emp-nagad" className="text-[11px] font-medium text-orange-700">
+                  Nagad Number (নগদ)
+                </label>
+                <input
+                  id="emp-nagad"
+                  type="text"
+                  inputMode="tel"
+                  placeholder="e.g. 019XXXXXXXX"
+                  value={formData.nagadNumber || ''}
+                  onChange={(e) => setFormData({ ...formData, nagadNumber: e.target.value })}
+                  className="w-full bg-white border border-slate-200 focus:border-orange-500 text-xs sm:text-sm font-mono tabular-nums text-slate-900 rounded-lg px-3 py-2 outline-none transition-all"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="emp-rocket" className="text-[11px] font-medium text-purple-700">
+                  Rocket Number (রকেট)
+                </label>
+                <input
+                  id="emp-rocket"
+                  type="text"
+                  inputMode="tel"
+                  placeholder="e.g. 017XXXXXXXX-X"
+                  value={formData.rocketNumber || ''}
+                  onChange={(e) => setFormData({ ...formData, rocketNumber: e.target.value })}
+                  className="w-full bg-white border border-slate-200 focus:border-purple-500 text-xs sm:text-sm font-mono tabular-nums text-slate-900 rounded-lg px-3 py-2 outline-none transition-all"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="emp-bank" className="text-[11px] font-medium text-sky-700">
+                  Bank Account No. (ব্যাংক)
+                </label>
+                <input
+                  id="emp-bank"
+                  type="text"
+                  placeholder="Bank name & account no."
+                  value={formData.bankAccount || ''}
+                  onChange={(e) => setFormData({ ...formData, bankAccount: e.target.value })}
+                  className="w-full bg-white border border-slate-200 focus:border-sky-500 text-xs sm:text-sm font-mono tabular-nums text-slate-900 rounded-lg px-3 py-2 outline-none transition-all"
+                />
+              </div>
             </div>
           </div>
 

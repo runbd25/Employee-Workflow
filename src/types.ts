@@ -15,6 +15,11 @@ export interface Employee {
   address: string;
   status: EmploymentStatus;
   avatarUrl: string;
+  preferredPaymentMethod?: PaymentMethod;
+  bkashNumber?: string;
+  nagadNumber?: string;
+  rocketNumber?: string;
+  bankAccount?: string;
 }
 
 export type AttendanceStatus = 'Present' | 'Late' | 'Absent' | 'Leave';

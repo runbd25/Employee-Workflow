@@ -7,6 +7,7 @@ export interface PaymentMethodMeta {
   labelBn: string;
   requiresAccountHint: string;
   requiresTrxHint: string;
+  ussdCode?: string;
   badgeClass: string;
   chipClass: string;
   activeButtonClass: string;
@@ -20,6 +21,7 @@ export const PAYMENT_METHODS: readonly PaymentMethodMeta[] = [
     labelBn: 'বিকাশ',
     requiresAccountHint: 'e.g. 017XXXXXXXX',
     requiresTrxHint: 'e.g. BL93K2X7P1',
+    ussdCode: '*247#',
     badgeClass: 'bg-pink-50 text-pink-700 border-pink-200',
     chipClass: 'bg-pink-50/80 text-pink-700 border-pink-200/80',
     activeButtonClass: 'bg-pink-600 text-white border-pink-600',
@@ -31,6 +33,7 @@ export const PAYMENT_METHODS: readonly PaymentMethodMeta[] = [
     labelBn: 'নগদ',
     requiresAccountHint: 'e.g. 019XXXXXXXX',
     requiresTrxHint: 'e.g. 72A9F3K2',
+    ussdCode: '*167#',
     badgeClass: 'bg-orange-50 text-orange-700 border-orange-200',
     chipClass: 'bg-orange-50/80 text-orange-700 border-orange-200/80',
     activeButtonClass: 'bg-orange-600 text-white border-orange-600',
@@ -42,6 +45,7 @@ export const PAYMENT_METHODS: readonly PaymentMethodMeta[] = [
     labelBn: 'রকেট',
     requiresAccountHint: 'e.g. 017XXXXXXXX-X',
     requiresTrxHint: 'e.g. 4820193746',
+    ussdCode: '*322#',
     badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
     chipClass: 'bg-purple-50/80 text-purple-700 border-purple-200/80',
     activeButtonClass: 'bg-purple-600 text-white border-purple-600',
@@ -85,6 +89,66 @@ export function normalizePaymentMethod(raw?: string): PaymentMethod {
   if (clean === 'bank' || clean === 'ব্যাংক') return 'Bank';
   if (clean === 'cash' || clean === 'হাতে') return 'Cash';
   return 'bKash';
+}
+
+export function getEmployeePreferredMethod(
+  employee?: Pick<Employee, 'preferredPaymentMethod' | 'bkashNumber' | 'nagadNumber' | 'rocketNumber' | 'bankAccount'> | null
+): PaymentMethod {
+  if (!employee) return 'bKash';
+  if (employee.preferredPaymentMethod && PAYMENT_METHOD_ORDER.includes(employee.preferredPaymentMethod)) {
+    return employee.preferredPaymentMethod;
+  }
+  if ((employee.bkashNumber || '').trim()) return 'bKash';
+  if ((employee.nagadNumber || '').trim()) return 'Nagad';
+  if ((employee.rocketNumber || '').trim()) return 'Rocket';
+  if ((employee.bankAccount || '').trim()) return 'Bank';
+  return 'bKash';
+}
+
+export function getEmployeeAccountForMethod(
+  employee: Pick<Employee, 'phone' | 'bkashNumber' | 'nagadNumber' | 'rocketNumber' | 'bankAccount'> | null | undefined,
+  method: PaymentMethod
+): string {
+  if (!employee) return '';
+  if (method === 'bKash') {
+    return (employee.bkashNumber || '').trim() || (employee.phone || '').trim();
+  }
+  if (method === 'Nagad') {
+    return (employee.nagadNumber || '').trim() || (employee.phone || '').trim();
+  }
+  if (method === 'Rocket') {
+    return (employee.rocketNumber || '').trim() || (employee.phone || '').trim();
+  }
+  if (method === 'Bank') {
+    return (employee.bankAccount || '').trim();
+  }
+  return '';
+}
+
+export function normalizeTransactionId(raw?: string): string {
+  return (raw || '').trim().replace(/\s+/g, '').toLowerCase();
+}
+
+export function findDuplicateTransactionPayment(
+  allPayments: SalaryPayment[],
+  transactionId?: string,
+  excludePaymentId?: string
+): SalaryPayment | null {
+  const normalized = normalizeTransactionId(transactionId);
+  if (!normalized) return null;
+  for (const payment of allPayments) {
+    if (excludePaymentId && payment.id === excludePaymentId) continue;
+    if (normalizeTransactionId(payment.transactionId) === normalized) {
+      return payment;
+    }
+  }
+  return null;
+}
+
+export function buildUssdDialHref(ussdCode?: string): string | null {
+  const code = (ussdCode || '').trim();
+  if (!code) return null;
+  return `tel:${encodeURIComponent(code)}`;
 }
 
 export function getCurrentSalaryMonth(dateStr?: string): string {

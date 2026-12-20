@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Employee, AttendanceRecord } from '../types';
 import { X, Mail, Phone, Calendar, Briefcase, MapPin, User, IdCard, FileSpreadsheet, KeyRound, Copy, Check, Wallet } from 'lucide-react';
 import { formatBDT } from '../utils/attendanceUtils';
+import { getEmployeePreferredMethod, getPaymentMethodMeta } from '../utils/salaryUtils';
 import { computeEmployeeAccessCode, buildEmployeeCheckInUrl } from '../services/auth';
 import { EmployeeAvatar } from './EmployeeAvatar';
 
@@ -150,6 +151,43 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
                 </p>
               </div>
             </div>
+
+            {(() => {
+              const prefMethod = getEmployeePreferredMethod(employee);
+              const prefMeta = getPaymentMethodMeta(prefMethod);
+              const items = [
+                { label: 'bKash', value: employee.bkashNumber, cls: 'text-pink-700' },
+                { label: 'Nagad', value: employee.nagadNumber, cls: 'text-orange-700' },
+                { label: 'Rocket', value: employee.rocketNumber, cls: 'text-purple-700' },
+                { label: 'Bank', value: employee.bankAccount, cls: 'text-sky-700' },
+              ].filter((i) => Boolean((i.value || '').trim()));
+              if (!employee.preferredPaymentMethod && items.length === 0) return null;
+              return (
+                <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 flex items-start space-x-3 sm:col-span-2">
+                  <Wallet className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-[11px] text-slate-500 font-medium">Payout Method &amp; Numbers</p>
+                      <span className={`text-[11px] font-medium px-2 py-0.5 rounded border ${prefMeta.chipClass}`}>
+                        Preferred: {prefMeta.label} ({prefMeta.labelBn})
+                      </span>
+                    </div>
+                    {items.length > 0 ? (
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono tabular-nums">
+                        {items.map((item) => (
+                          <span key={item.label} className="text-slate-700">
+                            <span className={`font-sans font-semibold ${item.cls}`}>{item.label}:</span>{' '}
+                            {item.value}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">Uses employee phone number for MFS.</p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 flex items-start space-x-3 sm:col-span-2">
               <KeyRound className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />

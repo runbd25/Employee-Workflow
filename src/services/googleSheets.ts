@@ -82,6 +82,7 @@ export interface ApplicationNotificationWebhookPayload {
 
 export interface SalaryPaymentWebhookPayload {
   type: 'salary_payment';
+  action?: 'create' | 'update' | 'delete';
   id: string;
   employee_id: string;
   employee_name: string;
@@ -463,13 +464,15 @@ export async function notifyApplicationWebhook(
 
 export async function notifySalaryPaymentWebhook(
   payment: SalaryPayment,
-  config: IntegrationConfig = getIntegrationConfig()
+  config: IntegrationConfig = getIntegrationConfig(),
+  action: 'create' | 'update' | 'delete' = 'create'
 ): Promise<{ sent: boolean; error?: string }> {
   if (!isGoogleSheetsConfigured(config)) {
     return { sent: false };
   }
   const payload: SalaryPaymentWebhookPayload = {
     type: 'salary_payment',
+    action,
     id: payment.id,
     employee_id: payment.employeeId,
     employee_name: payment.employeeName,
@@ -627,10 +630,63 @@ function doPost(e) {
     if (salSheet.getLastRow() === 0) {
       salSheet.appendRow(['Payment ID', 'Payment Date', 'Salary Month', 'Employee ID', 'Employee Name', 'Amount (BDT)', 'Method', 'Account / Number', 'TrxID / Ref', 'Note', 'Recorded By']);
     }
-    salSheet.appendRow([
+    var salValues = salSheet.getDataRange().getValues();
+    var targetId = String(data.id || '').trim();
+    var action = String(data.action || 'create').trim().toLowerCase();
+    var incomingTrx = String(data.transaction_id || '').trim().replace(/\\s+/g, '').toLowerCase();
+    var existingRowIndex = -1;
+
+    for (var s = 1; s < salValues.length; s++) {
+      var rowPayId = String(salValues[s][0] || '').trim();
+      if (targetId && rowPayId === targetId) {
+        existingRowIndex = s;
+        break;
+      }
+    }
+
+    if (action === 'delete') {
+      if (existingRowIndex >= 1) {
+        salSheet.deleteRow(existingRowIndex + 1);
+      }
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, deleted: existingRowIndex >= 1 }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // Block duplicate non-empty TrxID / Ref across different payment rows
+    if (incomingTrx) {
+      for (var t = 1; t < salValues.length; t++) {
+        if (t === existingRowIndex) continue;
+        var existingTrx = String(salValues[t][8] || '').trim().replace(/\\s+/g, '').toLowerCase();
+        if (existingTrx && existingTrx === incomingTrx) {
+          return ContentService
+            .createTextOutput(JSON.stringify({
+              ok: false,
+              duplicate: true,
+              message: 'Duplicate Transaction ID already exists.'
+            }))
+            .setMimeType(ContentService.MimeType.JSON);
+        }
+      }
+    }
+
+    var salRow = [
       data.id, data.payment_date, data.salary_month, data.employee_id, data.employee_name,
       Number(data.amount || 0), data.method, data.account_number, data.transaction_id, data.note, data.recorded_by
-    ]);
+    ];
+
+    if (existingRowIndex >= 1) {
+      // In-place update so editing a payment never creates a duplicate row
+      salSheet.getRange(existingRowIndex + 1, 1, 1, salRow.length).setValues([salRow]);
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, updated: true }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    salSheet.appendRow(salRow);
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, created: true }))
+      .setMimeType(ContentService.MimeType.JSON);
   }
 
   return ContentService

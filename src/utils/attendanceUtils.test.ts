@@ -190,7 +190,7 @@ test('buildEmployeesCsvContent includes Father Name, Mother Name, and NID column
   const lines = csv.split('\n');
   assert.equal(
     lines[0],
-    "ID,Name,Father's Name,Mother's Name,NID,Role,Department,Email,Phone,Hired Date,Monthly Salary (BDT),Status"
+    "ID,Name,Father's Name,Mother's Name,NID,Role,Department,Email,Phone,Hired Date,Monthly Salary (BDT),Status,Preferred Payout Method,bKash Number,Nagad Number,Rocket Number,Bank Account"
   );
   assert.ok(lines[1].includes('"Md. Abdur Rahman"'));
   assert.ok(lines[1].includes('"Mrs. Fatema Begum"'));
@@ -553,6 +553,9 @@ test('sanitizeEmployeesForOperator removes private HR fields and excludes Inacti
       address: 'Dhaka',
       status: 'Active',
       avatarUrl: '',
+      preferredPaymentMethod: 'bKash',
+      bkashNumber: '01700000001',
+      nagadNumber: '01900000001',
     },
     {
       id: 'emp-2',
@@ -590,6 +593,11 @@ test('sanitizeEmployeesForOperator removes private HR fields and excludes Inacti
     'phone',
     'address',
     'hiredDate',
+    'preferredPaymentMethod',
+    'bkashNumber',
+    'nagadNumber',
+    'rocketNumber',
+    'bankAccount',
   ]) {
     assert.equal(forbidden in record, false, `Expected ${forbidden} to be stripped`);
   }
@@ -607,6 +615,9 @@ test('sanitizeEmployeesForOperator removes private HR fields and excludes Inacti
   assert.equal(salarySanitized.length, 2);
   assert.equal(salarySanitized[0].salary, 65000);
   assert.equal(salarySanitized[0].phone, '+8801700000001');
+  assert.equal(salarySanitized[0].preferredPaymentMethod, 'bKash');
+  assert.equal(salarySanitized[0].bkashNumber, '01700000001');
+  assert.equal(salarySanitized[0].nagadNumber, '01900000001');
   assert.equal(salarySanitized[0].nid, '');
   assert.equal(salarySanitized[0].fatherName, '');
   assert.equal(salarySanitized[0].motherName, '');

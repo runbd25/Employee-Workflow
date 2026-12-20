@@ -75,6 +75,7 @@ import {
   buildLeaveAttendanceRecordsFromApplication,
   computeApplicationCounts,
 } from './utils/applicationUtils';
+import { findDuplicateTransactionPayment } from './utils/salaryUtils';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { Dashboard } from './components/Dashboard';
@@ -962,6 +963,17 @@ export default function App() {
 
   // Salary Payment Handlers (Admin & Attendance Manager)
   const handleSaveSalaryPayment = async (payment: SalaryPayment, isEdit: boolean) => {
+    const duplicatePayment = findDuplicateTransactionPayment(
+      salaryPayments,
+      payment.transactionId,
+      isEdit ? payment.id : undefined
+    );
+    if (duplicatePayment) {
+      const msg = `Duplicate TrxID "${payment.transactionId?.trim()}" already exists for ${duplicatePayment.employeeName} (${duplicatePayment.paymentDate}, ৳ ${duplicatePayment.amount.toLocaleString('en-US')}).`;
+      showToast(msg, 'error');
+      throw new Error(msg);
+    }
+
     setIsSavingSalary(true);
     try {
       const res = await upsertSalaryPayment(payment, integrationConfig);
@@ -976,8 +988,12 @@ export default function App() {
         'success'
       );
 
-      if (!isEdit && isGoogleSheetsConfigured(integrationConfig)) {
-        void notifySalaryPaymentWebhook(res.payment, integrationConfig).catch(() => {});
+      if (isGoogleSheetsConfigured(integrationConfig)) {
+        void notifySalaryPaymentWebhook(
+          res.payment,
+          integrationConfig,
+          isEdit ? 'update' : 'create'
+        ).catch(() => {});
       }
     } catch (err) {
       showToast(
@@ -991,11 +1007,17 @@ export default function App() {
   };
 
   const handleDeleteSalaryPayment = async (paymentId: string) => {
+    const existingPayment = salaryPayments.find((item) => item.id === paymentId);
     setIsSavingSalary(true);
     try {
       await deleteSalaryPayment(paymentId, integrationConfig);
       setSalaryPayments((prev) => prev.filter((item) => item.id !== paymentId));
       showToast('Salary payment entry deleted.', 'success');
+      if (existingPayment && isGoogleSheetsConfigured(integrationConfig)) {
+        void notifySalaryPaymentWebhook(existingPayment, integrationConfig, 'delete').catch(
+          () => {}
+        );
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Failed to delete salary payment.',

@@ -6,10 +6,15 @@ import {
   buildSalaryPaymentsCsv,
   buildEmployeeSalaryStatementText,
   buildEmployeeWhatsAppReceiptUrl,
+  buildUssdDialHref,
   computeEmployeeSalarySummary,
   computePayrollOverview,
   filterSalaryPayments,
+  findDuplicateTransactionPayment,
   formatSalaryMonthLabel,
+  getEmployeeAccountForMethod,
+  getEmployeePreferredMethod,
+  getPaymentMethodMeta,
   shiftSalaryMonth,
   validateSalaryPaymentInput,
 } from './salaryUtils';
@@ -279,4 +284,56 @@ test('month helpers, quick presets, CSV export, statement text, and WhatsApp lin
 
   const wa = buildEmployeeWhatsAppReceiptUrl('01619184281', statement);
   assert.ok(wa && wa.startsWith('https://wa.me/8801619184281?text='));
+});
+
+test('per-employee saved payout methods, account lookup, and USSD dial links work', () => {
+  const empWithNumbers: Employee = {
+    ...sampleEmployees[0],
+    preferredPaymentMethod: 'Nagad',
+    bkashNumber: '01711111111',
+    nagadNumber: '01922222222',
+    rocketNumber: '',
+    bankAccount: 'DBBL 123.456.789',
+  };
+
+  assert.equal(getEmployeePreferredMethod(empWithNumbers), 'Nagad');
+  assert.equal(getEmployeeAccountForMethod(empWithNumbers, 'bKash'), '01711111111');
+  assert.equal(getEmployeeAccountForMethod(empWithNumbers, 'Nagad'), '01922222222');
+  // Falls back to phone when dedicated MFS number is blank
+  assert.equal(getEmployeeAccountForMethod(empWithNumbers, 'Rocket'), '01619184281');
+  assert.equal(getEmployeeAccountForMethod(empWithNumbers, 'Bank'), 'DBBL 123.456.789');
+  assert.equal(getEmployeeAccountForMethod(empWithNumbers, 'Cash'), '');
+
+  // When no preferred method is explicitly set, infer first saved account
+  const inferred = getEmployeePreferredMethod({
+    preferredPaymentMethod: undefined,
+    bkashNumber: '',
+    nagadNumber: '01933333333',
+  });
+  assert.equal(inferred, 'Nagad');
+
+  // USSD dial href encoding
+  assert.equal(buildUssdDialHref(getPaymentMethodMeta('bKash').ussdCode), 'tel:*247%23');
+  assert.equal(buildUssdDialHref(getPaymentMethodMeta('Nagad').ussdCode), 'tel:*167%23');
+  assert.equal(buildUssdDialHref(getPaymentMethodMeta('Rocket').ussdCode), 'tel:*322%23');
+  assert.equal(buildUssdDialHref(getPaymentMethodMeta('Cash').ussdCode), null);
+});
+
+test('findDuplicateTransactionPayment detects case/space-insensitive duplicates and ignores self when editing', () => {
+  // Blank or whitespace-only TrxID never conflicts
+  assert.equal(findDuplicateTransactionPayment(samplePayments, ''), null);
+  assert.equal(findDuplicateTransactionPayment(samplePayments, '   '), null);
+
+  // Matches existing payment regardless of case or spaces
+  const dup = findDuplicateTransactionPayment(samplePayments, '  bk 123  ');
+  assert.ok(dup);
+  assert.equal(dup?.id, 'pay-1');
+
+  // Excludes self during edit
+  assert.equal(findDuplicateTransactionPayment(samplePayments, 'BK123', 'pay-1'), null);
+
+  // Still catches conflict with a different row during edit
+  const conflict = findDuplicateTransactionPayment(samplePayments, 'ng456', 'pay-1');
+  assert.ok(conflict);
+  assert.equal(conflict?.id, 'pay-2');
 });
