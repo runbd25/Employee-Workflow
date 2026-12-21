@@ -5,6 +5,7 @@ import {
   buildEmployeeSalarySheetTabName,
   buildQuickAmountPresets,
   buildSalaryPaymentsCsv,
+  buildSalaryPaymentReceiptText,
   buildEmployeeSalaryStatementText,
   buildEmployeeWhatsAppReceiptUrl,
   buildUssdDialHref,
@@ -277,14 +278,22 @@ test('month helpers, quick presets, CSV export, statement text, and WhatsApp lin
   assert.equal(csv.includes('Nagad'), true);
 
   const summary = computeEmployeeSalarySummary(sampleEmployees[0], samplePayments, '2026-12');
-  const statement = buildEmployeeSalaryStatementText(summary, 'RunBD');
+  const statementUrl = 'https://staff.runbd.org/receipt/statement/emp-1?d=abc';
+  const statement = buildEmployeeSalaryStatementText(summary, 'RunBD', statementUrl);
   assert.equal(statement.includes('RunBD'), true);
   assert.equal(statement.includes('বিকাশ'), true);
   assert.equal(statement.includes('TrxID: BK123'), true);
   assert.equal(statement.includes('বাকি আছে: ৳ 6,000'), true);
+  assert.equal(statement.includes(statementUrl), true);
 
-  const wa = buildEmployeeWhatsAppReceiptUrl('01619184281', statement);
+  const singleUrl = 'https://staff.runbd.org/receipt/pay-1?d=xyz';
+  const singleText = buildSalaryPaymentReceiptText(samplePayments[0], summary, 'RunBD', singleUrl);
+  assert.equal(singleText.includes('ডিজিটাল রসিদ দেখুন:'), true);
+  assert.equal(singleText.includes(singleUrl), true);
+
+  const wa = buildEmployeeWhatsAppReceiptUrl('01619184281', singleText);
   assert.ok(wa && wa.startsWith('https://wa.me/8801619184281?text='));
+  assert.equal(wa.includes(encodeURIComponent(singleUrl)), true);
 });
 
 test('per-employee saved payout methods, account lookup, and USSD dial links work', () => {

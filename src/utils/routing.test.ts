@@ -9,6 +9,8 @@ import {
   EMPLOYEE_SELF_PORTAL_PATH,
   isOperatorPortalPathname,
   isEmployeeSelfPortalPathname,
+  isSalaryReceiptPathname,
+  parseSalaryReceiptPath,
   parseEmployeeSelfSlug,
   resolveCanonicalPathForRole,
 } from './routing.ts';
@@ -233,4 +235,20 @@ test('resolveCanonicalPathForRole strictly locks attendance_operator and employe
     isEmployeeSelfPortal: false,
     needsReplace: false,
   });
+});
+
+test('salary receipt public route helpers parse payment and statement links cleanly', () => {
+  assert.equal(isSalaryReceiptPathname('/receipt/pay-123'), true);
+  assert.equal(isSalaryReceiptPathname('/receipt/statement/emp-101'), true);
+  assert.equal(isSalaryReceiptPathname('/salary'), false);
+  assert.deepEqual(parseSalaryReceiptPath('/receipt/pay-123'), {
+    kind: 'payment',
+    targetId: 'pay-123',
+  });
+  assert.deepEqual(parseSalaryReceiptPath('/receipt/statement/emp%20101'), {
+    kind: 'statement',
+    targetId: 'emp 101',
+  });
+  assert.equal(parseSalaryReceiptPath('/receipt'), null);
+  assert.equal(parseSalaryReceiptPath('/receipt/statement'), null);
 });

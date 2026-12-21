@@ -14,6 +14,7 @@ export const OPERATOR_PORTAL_PATH = '/attendance-portal';
 export const EMPLOYEE_SELF_PORTAL_PATH = '/checkin';
 export const EMPLOYEE_APPLY_PORTAL_PATH = '/apply';
 export const LEGACY_EMPLOYEE_SELF_PORTAL_PATH = '/my-attendance';
+export const SALARY_RECEIPT_PATH = '/receipt';
 
 export interface ParsedAppRoute {
   tab: AppTab;
@@ -237,6 +238,43 @@ export function parseEmployeeSelfSlug(rawPathname: string): string | null {
   } catch {
     return rawSlug.trim() || null;
   }
+}
+
+export function isSalaryReceiptPathname(rawPathname: string): boolean {
+  const normalized = normalizePathname(rawPathname).toLowerCase();
+  return (
+    normalized === SALARY_RECEIPT_PATH ||
+    normalized.startsWith(`${SALARY_RECEIPT_PATH}/`)
+  );
+}
+
+export function parseSalaryReceiptPath(
+  rawPathname: string
+): { kind: 'payment' | 'statement'; targetId: string } | null {
+  const normalized = normalizePathname(rawPathname);
+  const lower = normalized.toLowerCase();
+  if (!lower.startsWith(`${SALARY_RECEIPT_PATH}/`)) return null;
+  const rest = normalized.slice(SALARY_RECEIPT_PATH.length + 1);
+  const segments = rest.split('/').filter(Boolean);
+  if (segments.length === 0) return null;
+
+  const decodeSeg = (seg: string) => {
+    try {
+      return decodeURIComponent(seg).trim();
+    } catch {
+      return seg.trim();
+    }
+  };
+
+  if (segments[0].toLowerCase() === 'statement') {
+    const empId = segments[1] ? decodeSeg(segments[1]) : '';
+    if (!empId) return null;
+    return { kind: 'statement', targetId: empId };
+  }
+
+  const paymentId = decodeSeg(segments[0]);
+  if (!paymentId) return null;
+  return { kind: 'payment', targetId: paymentId };
 }
 
 export function resolveCanonicalPathForRole(

@@ -609,7 +609,8 @@ export function buildSalaryPaymentsCsv(
 
 export function buildEmployeeSalaryStatementText(
   summary: EmployeeSalaryMonthSummary,
-  companyName: string = 'RunBD'
+  companyName: string = 'RunBD',
+  statementUrl?: string
 ): string {
   const monthLabel = formatSalaryMonthLabel(summary.salaryMonth);
   const lines: string[] = [
@@ -640,13 +641,20 @@ export function buildEmployeeSalaryStatementText(
     });
   }
 
+  if (statementUrl && statementUrl.trim()) {
+    lines.push('');
+    lines.push('ডিজিটাল স্টেটমেন্ট দেখুন:');
+    lines.push(statementUrl.trim());
+  }
+
   return lines.join('\n');
 }
 
 export function buildSalaryPaymentReceiptText(
   payment: SalaryPayment,
   summary: Pick<EmployeeSalaryMonthSummary, 'monthlySalary' | 'paidAmount' | 'remainingAmount' | 'overpaidAmount'>,
-  companyName: string = 'RunBD'
+  companyName: string = 'RunBD',
+  receiptUrl?: string
 ): string {
   const meta = getPaymentMethodMeta(payment.method);
   const lines: string[] = [
@@ -674,6 +682,11 @@ export function buildSalaryPaymentReceiptText(
       ? `অতিরিক্ত: ${formatBDT(summary.overpaidAmount)}`
       : `বাকি আছে: ${formatBDT(summary.remainingAmount)}`
   );
+  if (receiptUrl && receiptUrl.trim()) {
+    lines.push('');
+    lines.push('ডিজিটাল রসিদ দেখুন:');
+    lines.push(receiptUrl.trim());
+  }
   return lines.join('\n');
 }
 

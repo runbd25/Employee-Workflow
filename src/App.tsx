@@ -116,10 +116,19 @@ import {
   isOperatorPortalPathname,
   isEmployeeSelfPortalPathname,
   isEmployeeApplyPortalPathname,
+  isSalaryReceiptPathname,
+  parseSalaryReceiptPath,
   parseEmployeeSelfSlug,
   resolveCanonicalPathForRole,
   getRouteTitle,
 } from './utils/routing';
+import {
+  buildDigitalSalaryReceiptPayload,
+  buildDigitalSalaryStatementPayload,
+  decodeReceiptToken,
+} from './utils/salaryReceiptUtils';
+import { computeEmployeeSalarySummary } from './utils/salaryUtils';
+import { SalaryReceiptPage } from './components/SalaryReceiptPage';
 import { Loader2 } from 'lucide-react';
 
 function isValidAppTab(tab: string): tab is AppTab {
@@ -175,7 +184,8 @@ export default function App() {
   const pendingRedirectRef = useRef<{ tab: AppTab; employeeId?: string } | null>(
     !initialParsedRoute.isLoginPath &&
       !isOperatorPortalPathname(initialPathname) &&
-      !isEmployeeSelfPortalPathname(initialPathname)
+      !isEmployeeSelfPortalPathname(initialPathname) &&
+      !isSalaryReceiptPathname(initialPathname)
       ? { tab: initialParsedRoute.tab, employeeId: initialParsedRoute.employeeId }
       : null
   );
@@ -445,6 +455,10 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
+    if (isSalaryReceiptPathname(window.location.pathname)) {
+      return;
+    }
+
     if (!isAuthenticated) {
       const keepSharedPortal =
         window.location.pathname === EMPLOYEE_SELF_PORTAL_PATH ||
@@ -491,6 +505,10 @@ export default function App() {
     }
 
     const handlePopState = () => {
+      if (isSalaryReceiptPathname(window.location.pathname)) {
+        return;
+      }
+
       if (!isAuthenticated) {
         if (
           window.location.pathname !== '/login' &&
@@ -543,6 +561,15 @@ export default function App() {
   // Keep browser tab title synchronized with the active route and role
   useEffect(() => {
     if (typeof document !== 'undefined') {
+      if (typeof window !== 'undefined' && isSalaryReceiptPathname(window.location.pathname)) {
+        const parsedReceipt = parseSalaryReceiptPath(window.location.pathname);
+        const brand = companySettings.companyName.trim() || 'RunBD';
+        document.title =
+          parsedReceipt?.kind === 'statement'
+            ? `Salary Statement · ${brand}`
+            : `Salary Payment Receipt · ${brand}`;
+        return;
+      }
       document.title = getRouteTitle(
         activeTab,
         companySettings.companyName,
@@ -1217,6 +1244,53 @@ export default function App() {
 
     showToast('Exported employee directory to CSV successfully!', 'success');
   };
+
+  // Public Digital Salary Receipt / Statement Route (no login required — opens directly from WhatsApp)
+  if (typeof window !== 'undefined' && isSalaryReceiptPathname(window.location.pathname)) {
+    const parsedReceipt = parseSalaryReceiptPath(window.location.pathname);
+    const tokenParam = new URLSearchParams(window.location.search).get('d');
+    let receiptData = decodeReceiptToken(tokenParam);
+
+    // Fallback when opened without ?d= token inside an authenticated Admin/Manager browser
+    if (!receiptData && parsedReceipt) {
+      if (parsedReceipt.kind === 'payment') {
+        const matchedPay = salaryPayments.find((p) => p.id === parsedReceipt.targetId);
+        const matchedEmp = matchedPay
+          ? employees.find((e) => e.id === matchedPay.employeeId)
+          : null;
+        if (matchedPay && matchedEmp) {
+          const summary = computeEmployeeSalarySummary(
+            matchedEmp,
+            salaryPayments,
+            matchedPay.salaryMonth
+          );
+          receiptData = buildDigitalSalaryReceiptPayload(
+            matchedPay,
+            summary,
+            companySettings.companyName
+          );
+        }
+      } else if (parsedReceipt.kind === 'statement') {
+        const matchedEmp = employees.find((e) => e.id === parsedReceipt.targetId);
+        const monthParam = new URLSearchParams(window.location.search).get('month') || '';
+        if (matchedEmp && /^\d{4}-\d{2}$/.test(monthParam)) {
+          const summary = computeEmployeeSalarySummary(matchedEmp, salaryPayments, monthParam);
+          receiptData = buildDigitalSalaryStatementPayload(summary, companySettings.companyName);
+        }
+      }
+    }
+
+    return (
+      <>
+        <SalaryReceiptPage
+          data={receiptData}
+          receiptUrl={window.location.href}
+          onNotify={showToast}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
 
   // Prevent flashing a previous session or login page while resolving a direct check-in link
   if (pendingSelfLinkRef.current && !isEmployeesReady) {

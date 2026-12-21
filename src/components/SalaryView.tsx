@@ -24,8 +24,17 @@ import {
   shiftSalaryMonth,
 } from '../utils/salaryUtils';
 import { formatBDT } from '../utils/attendanceUtils';
+import { normalizePublicPortalOrigin } from '../services/auth';
+import {
+  DecodedReceiptData,
+  buildDigitalSalaryReceiptPayload,
+  buildDigitalSalaryStatementPayload,
+  buildSalaryReceiptUrl,
+  buildSalaryStatementUrl,
+} from '../utils/salaryReceiptUtils';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { SalaryPaymentModal } from './SalaryPaymentModal';
+import { SalaryReceiptPage } from './SalaryReceiptPage';
 import {
   Plus,
   ChevronLeft,
@@ -48,6 +57,8 @@ import {
   X,
   FileSpreadsheet,
   Loader2,
+  ReceiptText,
+  Link2,
 } from 'lucide-react';
 
 interface SalaryViewProps {
@@ -99,7 +110,13 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
   const [paymentToEdit, setPaymentToEdit] = useState<SalaryPayment | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string>('');
+  const [receiptPreview, setReceiptPreview] = useState<{
+    data: DecodedReceiptData;
+    url: string;
+    whatsappUrl: string | null;
+  } | null>(null);
 
+  const portalOrigin = normalizePublicPortalOrigin(companySettings.publicPortalUrl);
   const effectiveSearch = (localSearch || globalSearchQuery).trim().toLowerCase();
 
   const overview = useMemo(
@@ -251,9 +268,14 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
 
   // INDIVIDUAL EMPLOYEE SALARY LEDGER (/salary/<employeeId>)
   if (selectedEmployee && selectedEmployeeSummary) {
+    const statementUrl = buildSalaryStatementUrl(selectedEmployeeSummary, {
+      portalOrigin,
+      companyName: companySettings.companyName,
+    });
     const statementText = buildEmployeeSalaryStatementText(
       selectedEmployeeSummary,
-      companySettings.companyName
+      companySettings.companyName,
+      statementUrl
     );
     const statementWaUrl = buildEmployeeWhatsAppReceiptUrl(
       selectedEmployee.phone,
@@ -329,6 +351,37 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
             <button
               type="button"
               onClick={() =>
+                setReceiptPreview({
+                  data: buildDigitalSalaryStatementPayload(
+                    selectedEmployeeSummary,
+                    companySettings.companyName
+                  ),
+                  url: statementUrl,
+                  whatsappUrl: statementWaUrl,
+                })
+              }
+              className="h-8 px-3 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <ReceiptText className="w-3.5 h-3.5" />
+              <span>View Statement</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void handleCopy('statement-link', statementUrl, 'Statement link copied!')
+              }
+              className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              {copiedKey === 'statement-link' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <Link2 className="w-3.5 h-3.5 text-slate-500" />
+              )}
+              <span>{copiedKey === 'statement-link' ? 'Link Copied' : 'Copy Link'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
                 void handleCopy('statement', statementText, 'Salary statement copied!')
               }
               className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -338,7 +391,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
               ) : (
                 <Copy className="w-3.5 h-3.5 text-slate-500" />
               )}
-              <span>{copiedKey === 'statement' ? 'Copied' : 'Copy Statement'}</span>
+              <span>{copiedKey === 'statement' ? 'Copied' : 'Copy Text'}</span>
             </button>
             {statementWaUrl && (
               <a
@@ -502,16 +555,22 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
                 <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
                   {selectedEmployeeSummary.payments.map((p) => {
                     const meta = getPaymentMethodMeta(p.method);
+                    const receiptUrl = buildSalaryReceiptUrl(p, selectedEmployeeSummary, {
+                      portalOrigin,
+                      companyName: companySettings.companyName,
+                    });
                     const receiptText = buildSalaryPaymentReceiptText(
                       p,
                       selectedEmployeeSummary,
-                      companySettings.companyName
+                      companySettings.companyName,
+                      receiptUrl
                     );
                     const receiptWa = buildEmployeeWhatsAppReceiptUrl(
                       selectedEmployee.phone,
                       receiptText
                     );
                     const isDeleting = confirmDeleteId === p.id;
+                    const linkKey = `rec-link-${p.id}`;
 
                     return (
                       <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
@@ -541,12 +600,46 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap print:hidden">
                           <div className="inline-flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReceiptPreview({
+                                  data: buildDigitalSalaryReceiptPayload(
+                                    p,
+                                    selectedEmployeeSummary,
+                                    companySettings.companyName
+                                  ),
+                                  url: receiptUrl,
+                                  whatsappUrl: receiptWa,
+                                })
+                              }
+                              title="Preview digital receipt"
+                              aria-label={`Preview digital receipt for ${formatBDT(p.amount)}`}
+                              className="w-7 h-7 rounded-md hover:bg-pink-50 text-slate-500 hover:text-[#E2136E] flex items-center justify-center cursor-pointer"
+                            >
+                              <ReceiptText className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopy(linkKey, receiptUrl, 'Digital receipt link copied!')
+                              }
+                              title="Copy digital receipt link"
+                              aria-label={`Copy receipt link for ${formatBDT(p.amount)}`}
+                              className="w-7 h-7 rounded-md hover:bg-slate-100 text-slate-500 hover:text-slate-900 flex items-center justify-center cursor-pointer"
+                            >
+                              {copiedKey === linkKey ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Link2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
                             {receiptWa && (
                               <a
                                 href={receiptWa}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                title="Send receipt on WhatsApp"
+                                title="Send receipt & link on WhatsApp"
                                 aria-label={`Send WhatsApp receipt for ${formatBDT(p.amount)}`}
                                 className="w-7 h-7 rounded-md hover:bg-emerald-50 text-emerald-600 flex items-center justify-center cursor-pointer"
                               >
@@ -617,6 +710,37 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
           isSaving={isSaving}
           onSave={onSavePayment}
         />
+
+        {receiptPreview && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Digital salary receipt preview"
+            className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:bg-white print:p-0"
+            onClick={() => setReceiptPreview(null)}
+          >
+            <div
+              className="relative w-full max-w-[440px] my-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                aria-label="Close receipt preview"
+                onClick={() => setReceiptPreview(null)}
+                className="absolute -top-3 -right-2 z-20 w-8 h-8 rounded-full bg-white shadow-md border border-slate-200 text-slate-600 hover:text-slate-900 flex items-center justify-center cursor-pointer print:hidden"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <SalaryReceiptPage
+                data={receiptPreview.data}
+                receiptUrl={receiptPreview.url}
+                whatsappUrl={receiptPreview.whatsappUrl}
+                embedded
+                onNotify={showToast}
+              />
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -1075,6 +1199,12 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
                     const empSummary = emp
                       ? computeEmployeeSalarySummary(emp, salaryPayments, p.salaryMonth)
                       : null;
+                    const receiptUrl = empSummary
+                      ? buildSalaryReceiptUrl(p, empSummary, {
+                          portalOrigin,
+                          companyName: companySettings.companyName,
+                        })
+                      : null;
                     const receiptWa =
                       emp && empSummary
                         ? buildEmployeeWhatsAppReceiptUrl(
@@ -1082,11 +1212,13 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
                             buildSalaryPaymentReceiptText(
                               p,
                               empSummary,
-                              companySettings.companyName
+                              companySettings.companyName,
+                              receiptUrl || undefined
                             )
                           )
                         : null;
                     const isDeleting = confirmDeleteId === p.id;
+                    const linkKey = `hist-link-${p.id}`;
 
                     return (
                       <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
@@ -1125,13 +1257,55 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1">
+                            {empSummary && receiptUrl && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReceiptPreview({
+                                      data: buildDigitalSalaryReceiptPayload(
+                                        p,
+                                        empSummary,
+                                        companySettings.companyName
+                                      ),
+                                      url: receiptUrl,
+                                      whatsappUrl: receiptWa,
+                                    })
+                                  }
+                                  title="Preview digital receipt"
+                                  aria-label={`Preview digital receipt for ${p.employeeName}`}
+                                  className="w-7 h-7 rounded-md hover:bg-pink-50 text-slate-500 hover:text-[#E2136E] flex items-center justify-center cursor-pointer"
+                                >
+                                  <ReceiptText className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleCopy(
+                                      linkKey,
+                                      receiptUrl,
+                                      'Digital receipt link copied!'
+                                    )
+                                  }
+                                  title="Copy digital receipt link"
+                                  aria-label={`Copy receipt link for ${p.employeeName}`}
+                                  className="w-7 h-7 rounded-md hover:bg-slate-100 text-slate-500 hover:text-slate-900 flex items-center justify-center cursor-pointer"
+                                >
+                                  {copiedKey === linkKey ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  ) : (
+                                    <Link2 className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              </>
+                            )}
                             {receiptWa && (
                               <a
                                 href={receiptWa}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 aria-label={`Send WhatsApp receipt to ${p.employeeName}`}
-                                title="Send WhatsApp receipt"
+                                title="Send WhatsApp receipt & link"
                                 className="w-7 h-7 rounded-md hover:bg-emerald-50 text-emerald-600 flex items-center justify-center cursor-pointer"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
@@ -1202,6 +1376,37 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
         isSaving={isSaving}
         onSave={onSavePayment}
       />
+
+      {receiptPreview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Digital salary receipt preview"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:bg-white print:p-0"
+          onClick={() => setReceiptPreview(null)}
+        >
+          <div
+            className="relative w-full max-w-[440px] my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-label="Close receipt preview"
+              onClick={() => setReceiptPreview(null)}
+              className="absolute -top-3 -right-2 z-20 w-8 h-8 rounded-full bg-white shadow-md border border-slate-200 text-slate-600 hover:text-slate-900 flex items-center justify-center cursor-pointer print:hidden"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <SalaryReceiptPage
+              data={receiptPreview.data}
+              receiptUrl={receiptPreview.url}
+              whatsappUrl={receiptPreview.whatsappUrl}
+              embedded
+              onNotify={showToast}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
