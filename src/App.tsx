@@ -122,13 +122,7 @@ import {
   resolveCanonicalPathForRole,
   getRouteTitle,
 } from './utils/routing';
-import {
-  buildDigitalSalaryReceiptPayload,
-  buildDigitalSalaryStatementPayload,
-  decodeReceiptToken,
-} from './utils/salaryReceiptUtils';
-import { computeEmployeeSalarySummary } from './utils/salaryUtils';
-import { SalaryReceiptPage } from './components/SalaryReceiptPage';
+import { PublicSalaryReceiptRoute } from './components/PublicSalaryReceiptRoute';
 import { Loader2 } from 'lucide-react';
 
 function isValidAppTab(tab: string): tab is AppTab {
@@ -303,8 +297,12 @@ export default function App() {
     }
   }, [showToast]);
 
-  // Initial load
+  // Initial load (skip loading private HR tables on public digital receipt links)
   useEffect(() => {
+    if (typeof window !== 'undefined' && isSalaryReceiptPathname(window.location.pathname)) {
+      setCompanySettings(getCompanySettings());
+      return;
+    }
     void loadWorkspaceData(integrationConfig);
   }, [integrationConfig, loadWorkspaceData]);
 
@@ -1248,43 +1246,17 @@ export default function App() {
   // Public Digital Salary Receipt / Statement Route (no login required — opens directly from WhatsApp)
   if (typeof window !== 'undefined' && isSalaryReceiptPathname(window.location.pathname)) {
     const parsedReceipt = parseSalaryReceiptPath(window.location.pathname);
-    const tokenParam = new URLSearchParams(window.location.search).get('d');
-    let receiptData = decodeReceiptToken(tokenParam);
-
-    // Fallback when opened without ?d= token inside an authenticated Admin/Manager browser
-    if (!receiptData && parsedReceipt) {
-      if (parsedReceipt.kind === 'payment') {
-        const matchedPay = salaryPayments.find((p) => p.id === parsedReceipt.targetId);
-        const matchedEmp = matchedPay
-          ? employees.find((e) => e.id === matchedPay.employeeId)
-          : null;
-        if (matchedPay && matchedEmp) {
-          const summary = computeEmployeeSalarySummary(
-            matchedEmp,
-            salaryPayments,
-            matchedPay.salaryMonth
-          );
-          receiptData = buildDigitalSalaryReceiptPayload(
-            matchedPay,
-            summary,
-            companySettings.companyName
-          );
-        }
-      } else if (parsedReceipt.kind === 'statement') {
-        const matchedEmp = employees.find((e) => e.id === parsedReceipt.targetId);
-        const monthParam = new URLSearchParams(window.location.search).get('month') || '';
-        if (matchedEmp && /^\d{4}-\d{2}$/.test(monthParam)) {
-          const summary = computeEmployeeSalarySummary(matchedEmp, salaryPayments, monthParam);
-          receiptData = buildDigitalSalaryStatementPayload(summary, companySettings.companyName);
-        }
-      }
-    }
 
     return (
       <>
-        <SalaryReceiptPage
-          data={receiptData}
+        <PublicSalaryReceiptRoute
+          parsedReceipt={parsedReceipt}
+          search={window.location.search}
           receiptUrl={window.location.href}
+          companyName={companySettings.companyName}
+          integrationConfig={integrationConfig}
+          salaryPayments={salaryPayments}
+          employees={employees}
           onNotify={showToast}
         />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />

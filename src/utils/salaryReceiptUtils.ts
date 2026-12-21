@@ -332,29 +332,20 @@ function normalizeOriginBase(portalOrigin?: string): string {
 }
 
 export function buildSalaryReceiptUrl(
-  payment: SalaryPayment,
-  summary: EmployeeSalaryMonthSummary,
+  payment: Pick<SalaryPayment, 'id'>,
+  _summary?: EmployeeSalaryMonthSummary,
   options: { portalOrigin?: string; companyName?: string } = {}
 ): string {
   const base = normalizeOriginBase(options.portalOrigin);
-  const payload = buildDigitalSalaryReceiptPayload(
-    payment,
-    summary,
-    options.companyName || 'RunBD'
-  );
-  const token = encodeReceiptToken(payload);
-  return `${base}/receipt/${encodeURIComponent(payment.id)}?d=${token}`;
+  return `${base}/r/${encodeURIComponent(payment.id)}`;
 }
 
 export function buildSalaryStatementUrl(
-  summary: EmployeeSalaryMonthSummary,
+  summary: Pick<EmployeeSalaryMonthSummary, 'employee' | 'salaryMonth'>,
   options: { portalOrigin?: string; companyName?: string } = {}
 ): string {
   const base = normalizeOriginBase(options.portalOrigin);
-  const payload = buildDigitalSalaryStatementPayload(
-    summary,
-    options.companyName || 'RunBD'
-  );
-  const token = encodeReceiptToken(payload);
-  return `${base}/receipt/statement/${encodeURIComponent(summary.employee.id)}?d=${token}`;
+  return `${base}/r/s/${encodeURIComponent(summary.employee.id)}/${encodeURIComponent(
+    summary.salaryMonth
+  )}`;
 }

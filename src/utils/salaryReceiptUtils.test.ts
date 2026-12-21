@@ -86,33 +86,29 @@ test('single payment digital receipt token round-trips Bengali text and excludes
   assert.equal(raw.includes('secret@example.com'), false);
 });
 
-test('monthly statement receipt token and public URLs build cleanly under staff.runbd.org', () => {
+test('short public receipt and statement URLs build cleanly under staff.runbd.org without long tokens', () => {
   const summary = computeEmployeeSalarySummary(sampleEmployee, samplePayments, '2026-12');
   const paymentUrl = buildSalaryReceiptUrl(samplePayments[0], summary, {
     portalOrigin: 'https://staff.runbd.org/',
     companyName: 'RunBD',
   });
-  assert.ok(paymentUrl.startsWith('https://staff.runbd.org/receipt/pay-9001?d='));
-  const payParsedUrl = new URL(paymentUrl);
-  const payDecoded = decodeReceiptToken(payParsedUrl.searchParams.get('d'));
-  assert.ok(payDecoded && payDecoded.kind === 'payment');
-  assert.equal(payDecoded.id, 'pay-9001');
+  assert.equal(paymentUrl, 'https://staff.runbd.org/r/pay-9001');
+  assert.ok(paymentUrl.length < 60);
 
   const statementUrl = buildSalaryStatementUrl(summary, {
     portalOrigin: 'https://staff.runbd.org',
     companyName: 'RunBD',
   });
-  assert.ok(statementUrl.startsWith('https://staff.runbd.org/receipt/statement/emp-101?d='));
-  const stmtParsedUrl = new URL(statementUrl);
-  const stmtDecoded = decodeReceiptToken(stmtParsedUrl.searchParams.get('d'));
-  assert.ok(stmtDecoded && stmtDecoded.kind === 'statement');
-  assert.equal(stmtDecoded.payments.length, 2);
-  assert.equal(stmtDecoded.methodBreakdown.bKash, 2000);
-  assert.equal(stmtDecoded.methodBreakdown.Nagad, 3000);
-  assert.equal(stmtDecoded.remainingAmount, 7000);
+  assert.equal(statementUrl, 'https://staff.runbd.org/r/s/emp-101/2026-12');
+  assert.ok(statementUrl.length < 60);
 
   // Confirm zero private HR leakage in statement payload
-  const stmtRaw = JSON.stringify(buildDigitalSalaryStatementPayload(summary, 'RunBD'));
+  const stmtPayload = buildDigitalSalaryStatementPayload(summary, 'RunBD');
+  assert.equal(stmtPayload.payments.length, 2);
+  assert.equal(stmtPayload.methodBreakdown.bKash, 2000);
+  assert.equal(stmtPayload.methodBreakdown.Nagad, 3000);
+  assert.equal(stmtPayload.remainingAmount, 7000);
+  const stmtRaw = JSON.stringify(stmtPayload);
   assert.equal(stmtRaw.includes('19922612345678901'), false);
   assert.equal(stmtRaw.includes('secret@example.com'), false);
 });

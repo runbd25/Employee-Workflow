@@ -15,6 +15,7 @@ export const EMPLOYEE_SELF_PORTAL_PATH = '/checkin';
 export const EMPLOYEE_APPLY_PORTAL_PATH = '/apply';
 export const LEGACY_EMPLOYEE_SELF_PORTAL_PATH = '/my-attendance';
 export const SALARY_RECEIPT_PATH = '/receipt';
+export const SHORT_SALARY_RECEIPT_PATH = '/r';
 
 export interface ParsedAppRoute {
   tab: AppTab;
@@ -244,17 +245,29 @@ export function isSalaryReceiptPathname(rawPathname: string): boolean {
   const normalized = normalizePathname(rawPathname).toLowerCase();
   return (
     normalized === SALARY_RECEIPT_PATH ||
-    normalized.startsWith(`${SALARY_RECEIPT_PATH}/`)
+    normalized.startsWith(`${SALARY_RECEIPT_PATH}/`) ||
+    normalized === SHORT_SALARY_RECEIPT_PATH ||
+    normalized.startsWith(`${SHORT_SALARY_RECEIPT_PATH}/`)
   );
 }
 
 export function parseSalaryReceiptPath(
   rawPathname: string
-): { kind: 'payment' | 'statement'; targetId: string } | null {
+): { kind: 'payment' | 'statement'; targetId: string; salaryMonth?: string } | null {
   const normalized = normalizePathname(rawPathname);
   const lower = normalized.toLowerCase();
-  if (!lower.startsWith(`${SALARY_RECEIPT_PATH}/`)) return null;
-  const rest = normalized.slice(SALARY_RECEIPT_PATH.length + 1);
+
+  let rest = '';
+  let isShortPrefix = false;
+  if (lower.startsWith(`${SHORT_SALARY_RECEIPT_PATH}/`)) {
+    rest = normalized.slice(SHORT_SALARY_RECEIPT_PATH.length + 1);
+    isShortPrefix = true;
+  } else if (lower.startsWith(`${SALARY_RECEIPT_PATH}/`)) {
+    rest = normalized.slice(SALARY_RECEIPT_PATH.length + 1);
+  } else {
+    return null;
+  }
+
   const segments = rest.split('/').filter(Boolean);
   if (segments.length === 0) return null;
 
@@ -266,10 +279,15 @@ export function parseSalaryReceiptPath(
     }
   };
 
-  if (segments[0].toLowerCase() === 'statement') {
+  const firstLower = segments[0].toLowerCase();
+  if (firstLower === 'statement' || (isShortPrefix && firstLower === 's')) {
     const empId = segments[1] ? decodeSeg(segments[1]) : '';
     if (!empId) return null;
-    return { kind: 'statement', targetId: empId };
+    const rawMonth = segments[2] ? decodeSeg(segments[2]) : '';
+    const salaryMonth = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : undefined;
+    return salaryMonth
+      ? { kind: 'statement', targetId: empId, salaryMonth }
+      : { kind: 'statement', targetId: empId };
   }
 
   const paymentId = decodeSeg(segments[0]);

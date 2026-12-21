@@ -278,7 +278,7 @@ test('month helpers, quick presets, CSV export, statement text, and WhatsApp lin
   assert.equal(csv.includes('Nagad'), true);
 
   const summary = computeEmployeeSalarySummary(sampleEmployees[0], samplePayments, '2026-12');
-  const statementUrl = 'https://staff.runbd.org/receipt/statement/emp-1?d=abc';
+  const statementUrl = 'https://staff.runbd.org/r/s/emp-1/2026-12';
   const statement = buildEmployeeSalaryStatementText(summary, 'RunBD', statementUrl);
   assert.equal(statement.includes('RunBD'), true);
   assert.equal(statement.includes('বিকাশ'), true);
@@ -286,7 +286,7 @@ test('month helpers, quick presets, CSV export, statement text, and WhatsApp lin
   assert.equal(statement.includes('বাকি আছে: ৳ 6,000'), true);
   assert.equal(statement.includes(statementUrl), true);
 
-  const singleUrl = 'https://staff.runbd.org/receipt/pay-1?d=xyz';
+  const singleUrl = 'https://staff.runbd.org/r/pay-1';
   const singleText = buildSalaryPaymentReceiptText(samplePayments[0], summary, 'RunBD', singleUrl);
   assert.equal(singleText.includes('ডিজিটাল রসিদ দেখুন:'), true);
   assert.equal(singleText.includes(singleUrl), true);

@@ -237,10 +237,22 @@ test('resolveCanonicalPathForRole strictly locks attendance_operator and employe
   });
 });
 
-test('salary receipt public route helpers parse payment and statement links cleanly', () => {
+test('salary receipt public route helpers parse short /r/ and legacy /receipt/ links cleanly', () => {
+  assert.equal(isSalaryReceiptPathname('/r/pay-123'), true);
+  assert.equal(isSalaryReceiptPathname('/r/s/emp-101/2026-12'), true);
   assert.equal(isSalaryReceiptPathname('/receipt/pay-123'), true);
   assert.equal(isSalaryReceiptPathname('/receipt/statement/emp-101'), true);
   assert.equal(isSalaryReceiptPathname('/salary'), false);
+
+  assert.deepEqual(parseSalaryReceiptPath('/r/pay-1797859464033-v02q2'), {
+    kind: 'payment',
+    targetId: 'pay-1797859464033-v02q2',
+  });
+  assert.deepEqual(parseSalaryReceiptPath('/r/s/emp%20101/2026-12'), {
+    kind: 'statement',
+    targetId: 'emp 101',
+    salaryMonth: '2026-12',
+  });
   assert.deepEqual(parseSalaryReceiptPath('/receipt/pay-123'), {
     kind: 'payment',
     targetId: 'pay-123',
@@ -249,6 +261,8 @@ test('salary receipt public route helpers parse payment and statement links clea
     kind: 'statement',
     targetId: 'emp 101',
   });
+  assert.equal(parseSalaryReceiptPath('/r'), null);
+  assert.equal(parseSalaryReceiptPath('/r/s'), null);
   assert.equal(parseSalaryReceiptPath('/receipt'), null);
   assert.equal(parseSalaryReceiptPath('/receipt/statement'), null);
 });
