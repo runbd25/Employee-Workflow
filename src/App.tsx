@@ -52,6 +52,8 @@ import {
   syncAttendanceBatchToGoogleSheets,
   syncAllEmployeeSheetTabsToGoogleSheets,
   syncEmployeeSheetTabToGoogleSheets,
+  syncAllEmployeeSalaryTabsToGoogleSheets,
+  syncEmployeeSalarySheetTabToGoogleSheets,
   notifyApplicationWebhook,
   notifySalaryPaymentWebhook,
   getSyncedAttendanceLedger,
@@ -187,6 +189,7 @@ export default function App() {
   const [isSavingSalary, setIsSavingSalary] = useState<boolean>(false);
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
   const [isSyncingEmployeeTabs, setIsSyncingEmployeeTabs] = useState<boolean>(false);
+  const [isSyncingSalaryTabs, setIsSyncingSalaryTabs] = useState<boolean>(false);
   const [isGoogleSheetsSynced, setIsGoogleSheetsSynced] = useState<boolean>(() =>
     Boolean(getIntegrationConfig().lastGoogleSheetsSyncAt)
   );
@@ -989,10 +992,12 @@ export default function App() {
       );
 
       if (isGoogleSheetsConfigured(integrationConfig)) {
+        const matchedEmp = employees.find((e) => e.id === res.payment.employeeId);
         void notifySalaryPaymentWebhook(
           res.payment,
           integrationConfig,
-          isEdit ? 'update' : 'create'
+          isEdit ? 'update' : 'create',
+          matchedEmp
         ).catch(() => {});
       }
     } catch (err) {
@@ -1014,9 +1019,13 @@ export default function App() {
       setSalaryPayments((prev) => prev.filter((item) => item.id !== paymentId));
       showToast('Salary payment entry deleted.', 'success');
       if (existingPayment && isGoogleSheetsConfigured(integrationConfig)) {
-        void notifySalaryPaymentWebhook(existingPayment, integrationConfig, 'delete').catch(
-          () => {}
-        );
+        const matchedEmp = employees.find((e) => e.id === existingPayment.employeeId);
+        void notifySalaryPaymentWebhook(
+          existingPayment,
+          integrationConfig,
+          'delete',
+          matchedEmp
+        ).catch(() => {});
       }
     } catch (err) {
       showToast(
@@ -1132,6 +1141,60 @@ export default function App() {
     }
   };
 
+  const handleSyncAllSalaryTabs = async () => {
+    if (!isGoogleSheetsConfigured(integrationConfig)) {
+      showToast('Configure your Google Sheets Apps Script Web App URL in Settings first.', 'error');
+      return;
+    }
+    if (employees.length === 0) return;
+
+    setIsSyncingSalaryTabs(true);
+    try {
+      const res = await syncAllEmployeeSalaryTabsToGoogleSheets(
+        employees,
+        salaryPayments,
+        integrationConfig
+      );
+      if (res.syncedTabs > 0) {
+        setIsGoogleSheetsSynced(true);
+        setIntegrationConfig(getIntegrationConfig());
+        showToast(
+          `Created / synced ${res.syncedTabs} employee salary tab(s) in Google Sheets!`,
+          'success'
+        );
+      } else {
+        showToast(res.error || 'Failed to sync employee salary tabs to Google Sheets.', 'error');
+      }
+    } finally {
+      setIsSyncingSalaryTabs(false);
+    }
+  };
+
+  const handleSyncEmployeeSalaryTab = async (emp: Employee) => {
+    if (!isGoogleSheetsConfigured(integrationConfig)) {
+      showToast('Configure your Google Sheets Apps Script Web App URL in Settings first.', 'error');
+      return;
+    }
+
+    setIsSyncingSalaryTabs(true);
+    try {
+      const res = await syncEmployeeSalarySheetTabToGoogleSheets(
+        emp,
+        salaryPayments,
+        integrationConfig
+      );
+      if (res.synced) {
+        setIsGoogleSheetsSynced(true);
+        setIntegrationConfig(getIntegrationConfig());
+        showToast(`Synced ${emp.name}'s salary tab to Google Sheets!`, 'success');
+      } else {
+        showToast(res.error || `Failed to sync salary tab for ${emp.name}.`, 'error');
+      }
+    } finally {
+      setIsSyncingSalaryTabs(false);
+    }
+  };
+
   const handleClearWorkspaceData = () => {
     resetSampleDatabase();
     setEmployees(getEmployees());
@@ -1205,6 +1268,10 @@ export default function App() {
           isSaving={isSavingAttendance}
           isSavingApplication={isSavingApplication}
           isSavingSalary={isSavingSalary}
+          googleSheetsConfigured={isGoogleSheetsConfigured(integrationConfig)}
+          isSyncingSalaryTabs={isSyncingSalaryTabs}
+          onSyncAllSalaryTabs={handleSyncAllSalaryTabs}
+          onSyncEmployeeSalaryTab={handleSyncEmployeeSalaryTab}
           onSubmitAttendance={handleSaveAttendance}
           onSaveSingleAttendance={handleSaveSingleAttendance}
           onCheckOutRecord={handleCheckOutRecord}
@@ -1503,6 +1570,10 @@ export default function App() {
               globalSearchQuery={searchQuery}
               adminName={adminAccount.name}
               isSaving={isSavingSalary}
+              googleSheetsConfigured={isGoogleSheetsConfigured(integrationConfig)}
+              isSyncingTabs={isSyncingSalaryTabs}
+              onSyncAllSalaryTabs={handleSyncAllSalaryTabs}
+              onSyncEmployeeSalaryTab={handleSyncEmployeeSalaryTab}
               onSavePayment={handleSaveSalaryPayment}
               onDeletePayment={handleDeleteSalaryPayment}
               showToast={showToast}

@@ -2,6 +2,10 @@ import { AttendanceRecord, Employee, EmployeeApplication, IntegrationConfig, Sal
 import { getIntegrationConfig, isGoogleSheetsConfigured, markGoogleSheetsSynced } from './integrations';
 import { buildEmployeeAttendanceSheet, buildEmployeeSheetTabName } from '../utils/attendanceUtils';
 import {
+  buildEmployeeSalarySheetTabName,
+  getEmployeePreferredMethod,
+} from '../utils/salaryUtils';
+import {
   DEFAULT_APPLICATION_WHATSAPP_NUMBER,
   buildApplicationWhatsAppUrl,
   formatApplicationWhatsAppMessage,
@@ -86,6 +90,12 @@ export interface SalaryPaymentWebhookPayload {
   id: string;
   employee_id: string;
   employee_name: string;
+  salary_tab_name?: string;
+  monthly_salary?: number;
+  role?: string;
+  department?: string;
+  phone?: string;
+  preferred_method?: string;
   salary_month: string;
   payment_date: string;
   amount: number;
@@ -94,6 +104,31 @@ export interface SalaryPaymentWebhookPayload {
   transaction_id: string;
   note: string;
   recorded_by: string;
+}
+
+export interface EmployeeSalarySheetInitPayload {
+  type: 'employee_salary_sheet_init';
+  employee_id: string;
+  employee_name: string;
+  salary_tab_name: string;
+  role: string;
+  department: string;
+  phone: string;
+  email: string;
+  monthly_salary: number;
+  preferred_method: string;
+  status: string;
+  payments: Array<{
+    id: string;
+    payment_date: string;
+    salary_month: string;
+    amount: number;
+    method: string;
+    account_number: string;
+    transaction_id: string;
+    note: string;
+    recorded_by: string;
+  }>;
 }
 
 export function buildEmployeeWebhookPayload(emp: Employee): EmployeeWebhookPayload {
@@ -177,12 +212,87 @@ export function buildEmployeeSheetInitPayload(
   };
 }
 
+export function buildSalaryPaymentWebhookPayload(
+  payment: SalaryPayment,
+  action: 'create' | 'update' | 'delete' = 'create',
+  employee?: Employee
+): SalaryPaymentWebhookPayload {
+  const empName = employee?.name || payment.employeeName;
+  const empId = employee?.id || payment.employeeId;
+  const payload: SalaryPaymentWebhookPayload = {
+    type: 'salary_payment',
+    action,
+    id: payment.id,
+    employee_id: empId,
+    employee_name: empName,
+    salary_tab_name: buildEmployeeSalarySheetTabName(empName, empId),
+    salary_month: payment.salaryMonth,
+    payment_date: payment.paymentDate,
+    amount: Number(payment.amount) || 0,
+    method: payment.method,
+    account_number: payment.accountNumber || '',
+    transaction_id: payment.transactionId || '',
+    note: payment.note || '',
+    recorded_by: payment.recordedBy || '',
+  };
+
+  if (employee) {
+    payload.monthly_salary = Math.max(0, Math.round(Number(employee.salary) || 0));
+    payload.role = employee.role;
+    payload.department = employee.department;
+    payload.phone = employee.phone || '';
+    payload.preferred_method = getEmployeePreferredMethod(employee);
+  }
+
+  return payload;
+}
+
+export function buildEmployeeSalarySheetInitPayload(
+  employee: Employee,
+  allPayments: SalaryPayment[]
+): EmployeeSalarySheetInitPayload {
+  const empPayments = allPayments
+    .filter((p) => p.employeeId === employee.id)
+    .slice()
+    .sort((a, b) => {
+      const dateCmp = (a.paymentDate || '').localeCompare(b.paymentDate || '');
+      if (dateCmp !== 0) return dateCmp;
+      return (a.createdAt || '').localeCompare(b.createdAt || '');
+    });
+
+  return {
+    type: 'employee_salary_sheet_init',
+    employee_id: employee.id,
+    employee_name: employee.name,
+    salary_tab_name: buildEmployeeSalarySheetTabName(employee.name, employee.id),
+    role: employee.role,
+    department: employee.department,
+    phone: employee.phone || '',
+    email: employee.email || '',
+    monthly_salary: Math.max(0, Math.round(Number(employee.salary) || 0)),
+    preferred_method: getEmployeePreferredMethod(employee),
+    status: employee.status,
+    payments: empPayments.map((p) => ({
+      id: p.id,
+      payment_date: p.paymentDate,
+      salary_month: p.salaryMonth,
+      amount: Number(p.amount) || 0,
+      method: p.method,
+      account_number: p.accountNumber || '',
+      transaction_id: p.transactionId || '',
+      note: p.note || '',
+      recorded_by: p.recordedBy || '',
+    })),
+  };
+}
+
 export async function postToGoogleSheetsWebhook(
   webhookUrl: string,
   payload:
     | EmployeeWebhookPayload
     | AttendanceWebhookPayload
     | EmployeeSheetInitPayload
+    | EmployeeSalarySheetInitPayload
     | ApplicationNotificationWebhookPayload
     | SalaryPaymentWebhookPayload
     | { type: 'ping' }
@@ -465,28 +575,62 @@ export async function notifyApplicationWebhook(
 export async function notifySalaryPaymentWebhook(
   payment: SalaryPayment,
   config: IntegrationConfig = getIntegrationConfig(),
-  action: 'create' | 'update' | 'delete' = 'create'
+  action: 'create' | 'update' | 'delete' = 'create',
+  employee?: Employee
 ): Promise<{ sent: boolean; error?: string }> {
   if (!isGoogleSheetsConfigured(config)) {
     return { sent: false };
   }
-  const payload: SalaryPaymentWebhookPayload = {
-    type: 'salary_payment',
-    action,
-    id: payment.id,
-    employee_id: payment.employeeId,
-    employee_name: payment.employeeName,
-    salary_month: payment.salaryMonth,
-    payment_date: payment.paymentDate,
-    amount: Number(payment.amount) || 0,
-    method: payment.method,
-    account_number: payment.accountNumber || '',
-    transaction_id: payment.transactionId || '',
-    note: payment.note || '',
-    recorded_by: payment.recordedBy || '',
-  };
+  const payload = buildSalaryPaymentWebhookPayload(payment, action, employee);
   const res = await postToGoogleSheetsWebhook(config.googleSheetsWebhookUrl, payload);
   return { sent: res.ok, error: res.error };
+}
+
+export async function syncEmployeeSalarySheetTabToGoogleSheets(
+  employee: Employee,
+  allPayments: SalaryPayment[],
+  config: IntegrationConfig = getIntegrationConfig()
+): Promise<{ synced: boolean; error?: string }> {
+  if (!isGoogleSheetsConfigured(config)) {
+    return { synced: false, error: 'Google Sheets Webhook URL is not configured.' };
+  }
+  const payload = buildEmployeeSalarySheetInitPayload(employee, allPayments);
+  const res = await postToGoogleSheetsWebhook(config.googleSheetsWebhookUrl, payload);
+  if (res.ok) {
+    markGoogleSheetsSynced();
+    return { synced: true };
+  }
+  return { synced: false, error: res.error };
+}
+
+export async function syncAllEmployeeSalaryTabsToGoogleSheets(
+  employees: Employee[],
+  allPayments: SalaryPayment[],
+  config: IntegrationConfig = getIntegrationConfig()
+): Promise<{ syncedTabs: number; failedTabs: number; error?: string }> {
+  if (!isGoogleSheetsConfigured(config) || employees.length === 0) {
+    return { syncedTabs: 0, failedTabs: 0 };
+  }
+
+  let syncedTabs = 0;
+  let failedTabs = 0;
+  let lastError: string | undefined;
+
+  for (const emp of employees) {
+    const res = await syncEmployeeSalarySheetTabToGoogleSheets(emp, allPayments, config);
+    if (res.synced) {
+      syncedTabs += 1;
+    } else {
+      failedTabs += 1;
+      lastError = res.error;
+    }
+  }
+
+  if (syncedTabs > 0) {
+    markGoogleSheetsSynced();
+  }
+
+  return { syncedTabs, failedTabs, error: lastError };
 }
 
 export const GOOGLE_APPS_SCRIPT_SNIPPET = `function sanitizeTabName_(rawName, empId) {
@@ -497,6 +641,21 @@ export const GOOGLE_APPS_SCRIPT_SNIPPET = `function sanitizeTabName_(rawName, em
     base = suffix ? (base + ' (' + suffix + ')') : (base + ' Staff');
   }
   return base.slice(0, 100);
+}
+
+function sanitizeSalaryTabName_(rawName, empId) {
+  var tabSuffix = ' - Salary';
+  var base = String(rawName || '').replace(/[\\[\\]*?:\\/\\\\]/g, ' ').replace(/\\s+/g, ' ').trim();
+  var shortId = empId ? String(empId).replace(/[\\[\\]*?:\\/\\\\]/g, '').slice(-4).trim() : '';
+  if (base.toLowerCase().slice(-tabSuffix.length) === tabSuffix.toLowerCase()) {
+    base = base.slice(0, -tabSuffix.length).trim();
+  }
+  if (!base) base = shortId ? ('Employee ' + shortId) : 'Employee';
+  var lower = base.toLowerCase();
+  if (lower === 'employees' || lower === 'attendance' || lower === 'applications' || lower === 'salary payments') {
+    base = shortId ? (base + ' (' + shortId + ')') : (base + ' Staff');
+  }
+  return base.slice(0, 100 - tabSuffix.length).trim() + tabSuffix;
 }
 
 function formatDateCell_(val) {
@@ -551,6 +710,91 @@ function ensureEmployeeTab_(ss, meta) {
   return sheet;
 }
 
+function ensureEmployeeSalaryTab_(ss, meta) {
+  var tabName = meta.salary_tab_name || sanitizeSalaryTabName_(meta.employee_name || meta.name, meta.employee_id || meta.id);
+  var sheet = ss.getSheetByName(tabName);
+  if (!sheet) {
+    sheet = ss.insertSheet(tabName);
+  }
+  var monthlySalary = Number(meta.monthly_salary || meta.salary || 0);
+  if (sheet.getLastRow() < 6) {
+    sheet.clear();
+    var empName = meta.employee_name || meta.name || tabName;
+    sheet.getRange('A1:I1').merge().setValue('RunBD Salary & Payout Ledger — ' + empName)
+      .setBackground('#064E3B').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(12);
+    sheet.getRange('A2:I2').setValues([[
+      'ID: ' + (meta.employee_id || meta.id || '-'),
+      'Role: ' + (meta.role || '-'),
+      'Dept: ' + (meta.department || '-'),
+      'Phone: ' + (meta.phone || '-'),
+      'Email: ' + (meta.email || '-'),
+      'Method: ' + (meta.preferred_method || '-'),
+      'Status: ' + (meta.status || 'Active'),
+      'Currency: BDT',
+      'Updated: ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd')
+    ]]).setBackground('#F8FAFC').setFontColor('#334155').setFontSize(9);
+
+    sheet.getRange('A3:I3').setValues([[
+      'Monthly Salary', 'Total Paid', 'Remaining Due', 'Installments', 'bKash', 'Nagad', 'Rocket', 'Bank', 'Cash'
+    ]]).setBackground('#ECFDF5').setFontColor('#065F46').setFontWeight('bold').setFontSize(9);
+
+    sheet.getRange('A4').setValue(monthlySalary);
+    sheet.getRange('B4:I4').setFormulas([[
+      '=SUM(D7:D)',
+      '=IF(A4>0,MAX(0,A4-B4),0)',
+      '=COUNTA(A7:A)',
+      '=SUMIF(E7:E,"bKash",D7:D)',
+      '=SUMIF(E7:E,"Nagad",D7:D)',
+      '=SUMIF(E7:E,"Rocket",D7:D)',
+      '=SUMIF(E7:E,"Bank",D7:D)',
+      '=SUMIF(E7:E,"Cash",D7:D)'
+    ]]);
+    sheet.getRange('A4:I4').setBackground('#FFFFFF').setFontWeight('bold').setFontSize(11);
+
+    sheet.getRange('A6:I6').setValues([[
+      'Payment ID', 'Payment Date', 'Salary Month', 'Amount (BDT)', 'Method', 'Account / Number', 'TrxID / Ref', 'Note', 'Recorded By'
+    ]]).setBackground('#0F172A').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(10);
+
+    sheet.setFrozenRows(6);
+    sheet.setColumnWidths(1, 9, 130);
+  } else {
+    if (monthlySalary > 0) {
+      sheet.getRange('A4').setValue(monthlySalary);
+    }
+    sheet.getRange('I2').setValue(
+      'Updated: ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd')
+    );
+  }
+  return sheet;
+}
+
+function upsertPersonalSalaryRow_(sheet, rowValues, paymentId, action) {
+  var targetId = String(paymentId || '').trim();
+  var lastRow = sheet.getLastRow();
+  var matchIndex = -1;
+  if (targetId && lastRow >= 7) {
+    var existingIds = sheet.getRange(7, 1, lastRow - 6, 1).getValues();
+    for (var i = 0; i < existingIds.length; i++) {
+      if (String(existingIds[i][0] || '').trim() === targetId) {
+        matchIndex = 7 + i;
+        break;
+      }
+    }
+  }
+  if (action === 'delete') {
+    if (matchIndex >= 7) {
+      sheet.deleteRow(matchIndex);
+    }
+    return { deleted: matchIndex >= 7 };
+  }
+  if (matchIndex >= 7) {
+    sheet.getRange(matchIndex, 1, 1, rowValues.length).setValues([rowValues]);
+    return { updated: true };
+  }
+  sheet.appendRow(rowValues);
+  return { created: true };
+}
+
 function appendUniqueDateRow_(sheet, row) {
   var lastRow = sheet.getLastRow();
   var targetDate = String(row.date || '').trim();
@@ -586,11 +830,23 @@ function doPost(e) {
     }
     empSheet.appendRow([data.id, data.name, data.father_name, data.mother_name, data.nid, data.role, data.department, data.phone, data.email, data.salary, data.status]);
     ensureEmployeeTab_(ss, data);
+    ensureEmployeeSalaryTab_(ss, data);
   } else if (data.type === 'employee_sheet_init') {
     var empTab = ensureEmployeeTab_(ss, data);
     var recs = data.records || [];
     for (var r = 0; r < recs.length; r++) {
       appendUniqueDateRow_(empTab, recs[r]);
+    }
+  } else if (data.type === 'employee_salary_sheet_init') {
+    var empSalTab = ensureEmployeeSalaryTab_(ss, data);
+    var pays = data.payments || [];
+    for (var p = 0; p < pays.length; p++) {
+      var pay = pays[p];
+      var payRow = [
+        pay.id, pay.payment_date, pay.salary_month, Number(pay.amount || 0),
+        pay.method, pay.account_number || '', pay.transaction_id || '', pay.note || '', pay.recorded_by || ''
+      ];
+      upsertPersonalSalaryRow_(empSalTab, payRow, pay.id, 'create');
     }
   } else if (data.type === 'attendance') {
     // 1. Update main Attendance sheet (1 entry per employee per day)
@@ -648,12 +904,14 @@ function doPost(e) {
       if (existingRowIndex >= 1) {
         salSheet.deleteRow(existingRowIndex + 1);
       }
+      var delTab = ensureEmployeeSalaryTab_(ss, data);
+      upsertPersonalSalaryRow_(delTab, [], targetId, 'delete');
       return ContentService
         .createTextOutput(JSON.stringify({ ok: true, deleted: existingRowIndex >= 1 }))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
-    // Block duplicate non-empty TrxID / Ref across different payment rows
+    // Block duplicate non-empty TrxID / Ref across different payment rows before mutating either tab
     if (incomingTrx) {
       for (var t = 1; t < salValues.length; t++) {
         if (t === existingRowIndex) continue;
@@ -674,6 +932,14 @@ function doPost(e) {
       data.id, data.payment_date, data.salary_month, data.employee_id, data.employee_name,
       Number(data.amount || 0), data.method, data.account_number, data.transaction_id, data.note, data.recorded_by
     ];
+    var personalSalRow = [
+      data.id, data.payment_date, data.salary_month, Number(data.amount || 0),
+      data.method, data.account_number, data.transaction_id, data.note, data.recorded_by
+    ];
+
+    // Always mirror to this employee's dedicated "<Name> - Salary" tab
+    var personalSalTab = ensureEmployeeSalaryTab_(ss, data);
+    upsertPersonalSalaryRow_(personalSalTab, personalSalRow, targetId, action);
 
     if (existingRowIndex >= 1) {
       // In-place update so editing a payment never creates a duplicate row

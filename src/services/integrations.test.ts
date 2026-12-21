@@ -31,6 +31,8 @@ import {
   buildEmployeeWebhookPayload,
   buildAttendanceWebhookPayload,
   buildEmployeeSheetInitPayload,
+  buildSalaryPaymentWebhookPayload,
+  buildEmployeeSalarySheetInitPayload,
   GOOGLE_APPS_SCRIPT_SNIPPET,
   getAttendanceSyncKey,
   getSyncedAttendanceLedger,
@@ -39,7 +41,7 @@ import {
   filterUnsyncedAttendanceRecords,
   SHEETS_SYNC_LEDGER_KEY,
 } from './googleSheets.ts';
-import { AttendanceRecord, Employee } from '../types.ts';
+import { AttendanceRecord, Employee, SalaryPayment } from '../types.ts';
 
 const sampleEmployee: Employee = {
   id: 'emp-101',
@@ -417,5 +419,82 @@ test('Supabase extended employee payout columns fallback and Apps Script salary 
   assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('salSheet.deleteRow'));
   assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('salSheet.getRange(existingRowIndex + 1, 1, 1, salRow.length).setValues'));
   assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('duplicate: true'));
+});
+
+test('per-employee salary tab payloads and Apps Script dual-tab sync work cleanly', () => {
+  const empWithPref: Employee = {
+    ...sampleEmployee,
+    preferredPaymentMethod: 'bKash',
+    bkashNumber: '01711000001',
+  };
+  const payments: SalaryPayment[] = [
+    {
+      id: 'pay-2',
+      employeeId: empWithPref.id,
+      employeeName: empWithPref.name,
+      salaryMonth: '2026-12',
+      paymentDate: '2026-12-10',
+      amount: 5000,
+      method: 'Nagad',
+      accountNumber: '01911000001',
+      transactionId: 'NG999',
+      note: '2nd',
+      recordedBy: 'Admin',
+      createdAt: '2026-12-10T10:00:00.000Z',
+    },
+    {
+      id: 'pay-1',
+      employeeId: empWithPref.id,
+      employeeName: empWithPref.name,
+      salaryMonth: '2026-12',
+      paymentDate: '2026-12-03',
+      amount: 10000,
+      method: 'bKash',
+      accountNumber: '01711000001',
+      transactionId: 'BK111',
+      note: '1st',
+      recordedBy: 'Admin',
+      createdAt: '2026-12-03T10:00:00.000Z',
+    },
+    {
+      id: 'pay-other',
+      employeeId: 'other-emp',
+      employeeName: 'Someone Else',
+      salaryMonth: '2026-12',
+      paymentDate: '2026-12-05',
+      amount: 3000,
+      method: 'Cash',
+      createdAt: '2026-12-05T10:00:00.000Z',
+    },
+  ];
+
+  // Single payment webhook includes salary_tab_name + employee metadata
+  const webhookPayload = buildSalaryPaymentWebhookPayload(payments[0], 'update', empWithPref);
+  assert.equal(webhookPayload.type, 'salary_payment');
+  assert.equal(webhookPayload.action, 'update');
+  assert.equal(webhookPayload.salary_tab_name, 'Nadia Rahman - Salary');
+  assert.equal(webhookPayload.monthly_salary, 45000);
+  assert.equal(webhookPayload.preferred_method, 'bKash');
+  assert.equal(webhookPayload.department, 'Engineering');
+
+  // Bulk init payload isolates employee payments sorted chronologically
+  const initPayload = buildEmployeeSalarySheetInitPayload(empWithPref, payments);
+  assert.equal(initPayload.type, 'employee_salary_sheet_init');
+  assert.equal(initPayload.salary_tab_name, 'Nadia Rahman - Salary');
+  assert.equal(initPayload.monthly_salary, 45000);
+  assert.equal(initPayload.payments.length, 2);
+  assert.equal(initPayload.payments[0].id, 'pay-1');
+  assert.equal(initPayload.payments[1].id, 'pay-2');
+
+  // Apps Script includes separate salary tab helpers, formulas, init handler, and dual-write on create/update/delete
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('function sanitizeSalaryTabName_'));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('function ensureEmployeeSalaryTab_'));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('function upsertPersonalSalaryRow_'));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes("data.type === 'employee_salary_sheet_init'"));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes("'=SUM(D7:D)'"));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes("'=IF(A4>0,MAX(0,A4-B4),0)'"));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes("'=SUMIF(E7:E,\"bKash\",D7:D)'"));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes("upsertPersonalSalaryRow_(delTab, [], targetId, 'delete')"));
+  assert.ok(GOOGLE_APPS_SCRIPT_SNIPPET.includes('upsertPersonalSalaryRow_(personalSalTab, personalSalRow, targetId, action)'));
 });
 

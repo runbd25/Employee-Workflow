@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Employee, SalaryPayment } from '../types';
 import {
+  buildEmployeeSalarySheetTabName,
   buildQuickAmountPresets,
   buildSalaryPaymentsCsv,
   buildEmployeeSalaryStatementText,
@@ -336,4 +337,38 @@ test('findDuplicateTransactionPayment detects case/space-insensitive duplicates 
   const conflict = findDuplicateTransactionPayment(samplePayments, 'ng456', 'pay-1');
   assert.ok(conflict);
   assert.equal(conflict?.id, 'pay-2');
+});
+
+test('buildEmployeeSalarySheetTabName produces collision-free Google Sheets tab names within 100 chars', () => {
+  assert.equal(
+    buildEmployeeSalarySheetTabName('Sibly Sadik Shimul', 'emp-1234'),
+    'Sibly Sadik Shimul - Salary'
+  );
+  // Strips forbidden Google Sheets characters and extra whitespace
+  assert.equal(
+    buildEmployeeSalarySheetTabName('  Rafiq:  Ahmed / [Dev]*?\\  ', 'emp-9999'),
+    'Rafiq Ahmed Dev - Salary'
+  );
+  // Prevents double suffixing
+  assert.equal(
+    buildEmployeeSalarySheetTabName('Shanaz - Salary', 'emp-2222'),
+    'Shanaz - Salary'
+  );
+  // Avoids reserved tab name collisions
+  assert.equal(
+    buildEmployeeSalarySheetTabName('Salary Payments', 'emp-abcd'),
+    'Salary Payments (abcd) - Salary'
+  );
+  assert.equal(
+    buildEmployeeSalarySheetTabName('Attendance', 'emp-5678'),
+    'Attendance (5678) - Salary'
+  );
+  // Handles blank employee names cleanly
+  assert.equal(buildEmployeeSalarySheetTabName('', 'emp-4321'), 'Employee 4321 - Salary');
+  assert.equal(buildEmployeeSalarySheetTabName('   '), 'Employee - Salary');
+  // Truncates long names cleanly while preserving the ' - Salary' suffix and <= 100 length
+  const longName = 'A'.repeat(130);
+  const longTab = buildEmployeeSalarySheetTabName(longName, 'emp-1');
+  assert.ok(longTab.length <= 100);
+  assert.ok(longTab.endsWith(' - Salary'));
 });

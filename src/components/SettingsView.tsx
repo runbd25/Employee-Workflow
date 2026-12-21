@@ -493,9 +493,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <p className="text-[11px] text-slate-400 leading-snug">
                 Creates main <code className="text-emerald-300">Employees</code>,{' '}
                 <code className="text-emerald-300">Attendance</code> &amp;{' '}
-                <code className="text-emerald-300">Salary Payments</code> sheets plus a tab per
-                employee. Updates edited salary payments in place by Payment ID (no re-entry) and
-                blocks duplicate TrxIDs. Paste into Apps Script and deploy a new Web App version.
+                <code className="text-emerald-300">Salary Payments</code> sheets plus separate
+                per-employee attendance and{' '}
+                <code className="text-emerald-300">&lt;Name&gt; - Salary</code> payout tabs with
+                live totals formulas. Updates edited payments in place by Payment ID (no re-entry),
+                syncs deletes across both tabs, and blocks duplicate TrxIDs. Paste into Apps Script
+                and deploy a new Web App version.
               </p>
               <pre className="text-[11px] font-mono text-slate-300 overflow-x-auto max-h-44 leading-relaxed">
                 {GOOGLE_APPS_SCRIPT_SNIPPET}

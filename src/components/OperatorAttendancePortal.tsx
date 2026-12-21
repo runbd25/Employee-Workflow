@@ -84,6 +84,10 @@ interface OperatorAttendancePortalProps {
   isSaving?: boolean;
   isSavingApplication?: boolean;
   isSavingSalary?: boolean;
+  googleSheetsConfigured?: boolean;
+  isSyncingSalaryTabs?: boolean;
+  onSyncAllSalaryTabs?: () => Promise<void> | void;
+  onSyncEmployeeSalaryTab?: (employee: Employee) => Promise<void> | void;
   onSubmitAttendance: (
     dateRecords: AttendanceRecord[],
     selectedDate: string
@@ -137,6 +141,10 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
   isSaving = false,
   isSavingApplication = false,
   isSavingSalary = false,
+  googleSheetsConfigured = false,
+  isSyncingSalaryTabs = false,
+  onSyncAllSalaryTabs,
+  onSyncEmployeeSalaryTab,
   onSubmitAttendance,
   onSaveSingleAttendance,
   onCheckOutRecord,
@@ -873,6 +881,10 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
             onSelectEmployeeId={setSelectedSalaryEmployeeId}
             adminName={operatorName}
             isSaving={isSavingSalary}
+            googleSheetsConfigured={googleSheetsConfigured}
+            isSyncingTabs={isSyncingSalaryTabs}
+            onSyncAllSalaryTabs={onSyncAllSalaryTabs}
+            onSyncEmployeeSalaryTab={onSyncEmployeeSalaryTab}
             onSavePayment={onSaveSalaryPayment}
             onDeletePayment={onDeleteSalaryPayment}
             showToast={showToast}

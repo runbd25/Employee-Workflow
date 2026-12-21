@@ -151,6 +151,46 @@ export function buildUssdDialHref(ussdCode?: string): string | null {
   return `tel:${encodeURIComponent(code)}`;
 }
 
+const SALARY_TAB_SUFFIX = ' - Salary';
+const RESERVED_SALARY_SHEET_TABS = new Set([
+  'employees',
+  'attendance',
+  'applications',
+  'salary payments',
+]);
+
+export function buildEmployeeSalarySheetTabName(
+  employeeName: string,
+  employeeId?: string
+): string {
+  const cleaned = (employeeName || '')
+    .replace(/[[\]*?:/\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const shortSuffix = employeeId
+    ? employeeId.replace(/[[\]*?:/\\]/g, '').slice(-4).trim()
+    : '';
+
+  let base = cleaned || (shortSuffix ? `Employee ${shortSuffix}` : 'Employee');
+  // Strip any pre-existing "- Salary" suffix so we never double-suffix
+  if (base.toLowerCase().endsWith(SALARY_TAB_SUFFIX.toLowerCase())) {
+    base = base.slice(0, -SALARY_TAB_SUFFIX.length).trim();
+  }
+  if (!base) {
+    base = shortSuffix ? `Employee ${shortSuffix}` : 'Employee';
+  }
+  if (RESERVED_SALARY_SHEET_TABS.has(base.toLowerCase())) {
+    base = shortSuffix ? `${base} (${shortSuffix})` : `${base} Staff`;
+  }
+
+  const maxBaseLength = 100 - SALARY_TAB_SUFFIX.length;
+  if (base.length > maxBaseLength) {
+    base = base.slice(0, maxBaseLength).trim();
+  }
+  return `${base}${SALARY_TAB_SUFFIX}`;
+}
+
 export function getCurrentSalaryMonth(dateStr?: string): string {
   const clean = (dateStr || '').trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
