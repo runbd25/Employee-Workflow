@@ -111,7 +111,7 @@ test('getIntegrationConfig defaults to hardcoded constants and respects localSto
     assert.equal(initial.supabaseAnonKey, DEFAULT_SUPABASE_ANON_KEY);
     assert.equal(
       initial.googleSheetsWebhookUrl,
-      'https://script.google.com/macros/s/AKfycbwlo_hRRDVPOq02jeA2gi4jElbFXIGOUFYFW_vMdwoPSKZojtlnbREZXNTZj8CswLzb/exec'
+      'https://script.google.com/macros/s/AKfycbyZ_BtFBKmlOwxhol62l17Jxz2ixUQg5FWDnH0xLHDbCObRZJGH8AoHKx5p6C3XPS43/exec'
     );
     assert.equal(isSupabaseConfigured(initial), true);
     assert.equal(isGoogleSheetsConfigured(initial), true);
@@ -121,6 +121,7 @@ test('getIntegrationConfig defaults to hardcoded constants and respects localSto
     for (const legacyUrl of [
       'https://script.google.com/macros/s/AKfycbyltdWBhpPdy7acCPathSFqzc2uCijCTSQRTaDMe67uVSw57FHNHX3P95Q-7Y_-HgmU/exec',
       'https://script.google.com/macros/s/AKfycbyiCzL1mqJul7_wzJGSuwABk9g1-sMRfufPUZOKxuSIjvFUPGcFw3ETs2FbMTvukhbb/exec',
+      'https://script.google.com/macros/s/AKfycbwlo_hRRDVPOq02jeA2gi4jElbFXIGOUFYFW_vMdwoPSKZojtlnbREZXNTZj8CswLzb/exec',
     ]) {
       store.set(
         'workforce_integrations_v1',
