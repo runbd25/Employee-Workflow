@@ -34,6 +34,11 @@ export interface AttendanceRecord {
   notes?: string;
   workingHours?: number; // calculated hours
   overtimeHours?: number; // overtime beyond official shift
+  checkInLat?: number; // live GPS latitude captured at punch-in
+  checkInLng?: number; // live GPS longitude captured at punch-in
+  checkInAccuracy?: number; // GPS accuracy in meters
+  checkInLocationAt?: string; // ISO timestamp when GPS was captured
+  checkInLocationLabel?: string; // optional location label
 }
 
 export interface Department {

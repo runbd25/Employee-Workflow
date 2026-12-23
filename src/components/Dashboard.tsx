@@ -11,11 +11,13 @@ import {
 } from 'lucide-react';
 import { getDateString } from '../data/initialData';
 import { formatTime12Hour } from '../utils/attendanceUtils';
+import { PunchInLocationMap } from './PunchInLocationMap';
 
 interface DashboardProps {
   employees: Employee[];
   attendanceRecords: AttendanceRecord[];
   companySettings: CompanySettings;
+  quotaExceeded?: boolean;
   setActiveTab: (tab: string) => void;
   onOpenAddEmployee: () => void;
 }
@@ -24,6 +26,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   employees,
   attendanceRecords,
   companySettings,
+  quotaExceeded = false,
   setActiveTab,
   onOpenAddEmployee,
 }) => {
@@ -342,6 +345,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Live Mobile Punch-In GPS Map */}
+      <PunchInLocationMap
+        employees={employees}
+        todayRecords={todayRecords}
+        todayDate={today}
+        quotaExceeded={quotaExceeded}
+        onOpenAttendance={() => setActiveTab('attendance')}
+      />
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import { AttendanceRecord, AttendanceStatus, Employee, OperatorEmployee, SelfEmployeeProfile } from '../types';
+import { isValidLatLng, roundCoord } from './locationUtils';
 
 /**
  * Parses a "HH:mm" 24-hour string into total minutes since midnight.
@@ -265,6 +266,7 @@ export function validateEmployeeSelfSubmission(
       return null;
     }
 
+    const hasValidLocation = isValidLatLng(incoming.checkInLat, incoming.checkInLng);
     return {
       id: `att-${employeeId}-${todayDate}`,
       employeeId,
@@ -275,6 +277,23 @@ export function validateEmployeeSelfSubmission(
       notes: (incoming.notes || '').trim(),
       workingHours: 0,
       overtimeHours: 0,
+      ...(hasValidLocation
+        ? {
+            checkInLat: roundCoord(incoming.checkInLat!),
+            checkInLng: roundCoord(incoming.checkInLng!),
+            ...(typeof incoming.checkInAccuracy === 'number' &&
+            Number.isFinite(incoming.checkInAccuracy) &&
+            incoming.checkInAccuracy > 0
+              ? { checkInAccuracy: Math.round(incoming.checkInAccuracy) }
+              : {}),
+            ...(incoming.checkInLocationAt
+              ? { checkInLocationAt: incoming.checkInLocationAt }
+              : {}),
+            ...(incoming.checkInLocationLabel
+              ? { checkInLocationLabel: incoming.checkInLocationLabel.trim() }
+              : {}),
+          }
+        : {}),
     };
   }
 
@@ -553,6 +572,7 @@ export function buildBulkAttendanceUpdate<T extends Pick<Employee, 'id' | 'statu
 
   const pushRecord = (empId: string, entry: Partial<AttendanceRecord>) => {
     nextMap[empId] = entry;
+    const hasValidLocation = isValidLatLng(entry.checkInLat, entry.checkInLng);
     affectedRecords.push({
       id: `att-${empId}-${selectedDate}`,
       employeeId: empId,
@@ -563,6 +583,21 @@ export function buildBulkAttendanceUpdate<T extends Pick<Employee, 'id' | 'statu
       notes: entry.notes || '',
       workingHours: entry.workingHours ?? 0,
       overtimeHours: entry.overtimeHours ?? 0,
+      ...(hasValidLocation
+        ? {
+            checkInLat: roundCoord(entry.checkInLat!),
+            checkInLng: roundCoord(entry.checkInLng!),
+            ...(typeof entry.checkInAccuracy === 'number' &&
+            Number.isFinite(entry.checkInAccuracy) &&
+            entry.checkInAccuracy > 0
+              ? { checkInAccuracy: Math.round(entry.checkInAccuracy) }
+              : {}),
+            ...(entry.checkInLocationAt ? { checkInLocationAt: entry.checkInLocationAt } : {}),
+            ...(entry.checkInLocationLabel
+              ? { checkInLocationLabel: entry.checkInLocationLabel }
+              : {}),
+          }
+        : {}),
     });
   };
 

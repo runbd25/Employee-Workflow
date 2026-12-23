@@ -20,6 +20,10 @@ import {
   Copy,
   Check,
   X,
+  MapPin,
+  RefreshCw,
+  ExternalLink,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   evaluateCheckInStatus,
@@ -39,6 +43,14 @@ import { EmployeeAvatar } from './EmployeeAvatar';
 import { ApplicationComposer } from './ApplicationComposer';
 import { ApplicationDetailModal } from './ApplicationDetailModal';
 import { normalizePublicPortalOrigin } from '../services/auth';
+import {
+  PunchLocation,
+  buildGoogleMapsPlaceUrl,
+  formatAccuracy,
+  formatCoords,
+  getLocationFromAttendanceRecord,
+  requestLiveDeviceLocation,
+} from '../utils/locationUtils';
 
 interface EmployeeSelfAttendancePortalProps {
   employee: SelfEmployeeProfile;
@@ -91,6 +103,12 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [noteInput, setNoteInput] = useState<string>('');
   const [isLeaveRequest, setIsLeaveRequest] = useState<boolean>(false);
+  const [gpsStatus, setGpsStatus] = useState<
+    'idle' | 'locating' | 'ready' | 'error'
+  >('idle');
+  const [gpsLocation, setGpsLocation] = useState<PunchLocation | null>(null);
+  const [gpsError, setGpsError] = useState<string>('');
+  const [isFetchingSubmitGps, setIsFetchingSubmitGps] = useState<boolean>(false);
 
   const whatsappNumber =
     (companySettings.applicationWhatsAppNumber || '').trim() || DEFAULT_APPLICATION_WHATSAPP_NUMBER;
@@ -124,6 +142,52 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
   const { workStartTime, workEndTime, lateGraceMinutes = 0 } = companySettings;
   const liveEvaluatedStatus = evaluateCheckInStatus(liveTime24, workStartTime, lateGraceMinutes);
 
+  const captureDeviceLocation = async (silent = false): Promise<PunchLocation | null> => {
+    setGpsStatus('locating');
+    setGpsError('');
+    const result = await requestLiveDeviceLocation({ timeoutMs: 12000, maximumAgeMs: 0 });
+    if (result.ok) {
+      setGpsLocation(result.location);
+      setGpsStatus('ready');
+      setGpsError('');
+      return result.location;
+    }
+    setGpsStatus('error');
+    setGpsError(result.message);
+    if (!silent) {
+      showToast(result.message, 'error');
+    }
+    return null;
+  };
+
+  // Pre-warm live GPS on mobile so check-in is fast and accurate when tapped
+  useEffect(() => {
+    if (existingTodayRecord || isLeaveRequest || portalView !== 'checkin') return;
+    let active = true;
+    setGpsStatus('locating');
+    setGpsError('');
+    void requestLiveDeviceLocation({ timeoutMs: 12000, maximumAgeMs: 15000 }).then((result) => {
+      if (!active) return;
+      if (result.ok) {
+        setGpsLocation(result.location);
+        setGpsStatus('ready');
+        setGpsError('');
+      } else {
+        setGpsStatus('error');
+        setGpsError(result.message);
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(existingTodayRecord), isLeaveRequest, portalView]);
+
+  const savedPunchInLocation = useMemo(
+    () => getLocationFromAttendanceRecord(existingTodayRecord),
+    [existingTodayRecord]
+  );
+
   const handleCheckInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (existingTodayRecord) return;
@@ -153,6 +217,25 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
       return;
     }
 
+    // Capture a fresh live GPS reading at the moment of punch-in
+    setIsFetchingSubmitGps(true);
+    let capturedLoc: PunchLocation | null = null;
+    try {
+      const fresh = await captureDeviceLocation(true);
+      if (fresh) {
+        capturedLoc = fresh;
+      } else if (gpsLocation) {
+        const ageMs = gpsLocation.capturedAt
+          ? Date.now() - Date.parse(gpsLocation.capturedAt)
+          : Infinity;
+        if (Number.isFinite(ageMs) && ageMs <= 2 * 60 * 1000) {
+          capturedLoc = gpsLocation;
+        }
+      }
+    } finally {
+      setIsFetchingSubmitGps(false);
+    }
+
     const checkIn24 = formatTime24FromDate(new Date());
     const evaluatedStatus = evaluateCheckInStatus(checkIn24, workStartTime, lateGraceMinutes);
 
@@ -166,6 +249,14 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
       notes: noteInput.trim(),
       workingHours: 0,
       overtimeHours: 0,
+      ...(capturedLoc
+        ? {
+            checkInLat: capturedLoc.lat,
+            checkInLng: capturedLoc.lng,
+            ...(capturedLoc.accuracy ? { checkInAccuracy: capturedLoc.accuracy } : {}),
+            ...(capturedLoc.capturedAt ? { checkInLocationAt: capturedLoc.capturedAt } : {}),
+          }
+        : {}),
     };
 
     const validated = validateEmployeeSelfSubmission(
@@ -181,7 +272,9 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
 
     await onSaveSelfAttendance(
       validated,
-      `Checked in as ${evaluatedStatus} at ${formatTime12Hour(checkIn24)}.`
+      capturedLoc
+        ? `Checked in as ${evaluatedStatus} at ${formatTime12Hour(checkIn24)} with live GPS.`
+        : `Checked in as ${evaluatedStatus} at ${formatTime12Hour(checkIn24)} (GPS unavailable).`
     );
     setNoteInput('');
   };
@@ -623,6 +716,103 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
                   </div>
                 )}
 
+                {!isLeaveRequest && (
+                  <div
+                    className={`rounded-xl border p-3.5 space-y-2 transition-colors ${
+                      gpsStatus === 'ready'
+                        ? 'bg-emerald-50/70 border-emerald-200/80'
+                        : gpsStatus === 'error'
+                          ? 'bg-amber-50/80 border-amber-200/90'
+                          : 'bg-slate-50 border-slate-200/80'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                            gpsStatus === 'ready'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : gpsStatus === 'error'
+                                ? 'bg-amber-100 text-amber-700'
+                                : 'bg-indigo-50 text-indigo-600'
+                          }`}
+                        >
+                          {gpsStatus === 'locating' ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : gpsStatus === 'error' ? (
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                          ) : (
+                            <MapPin className="w-3.5 h-3.5" />
+                          )}
+                        </div>
+                        <p
+                          className={`text-xs font-semibold truncate ${
+                            gpsStatus === 'ready'
+                              ? 'text-emerald-900'
+                              : gpsStatus === 'error'
+                                ? 'text-amber-900'
+                                : 'text-slate-800'
+                          }`}
+                        >
+                          {gpsStatus === 'locating'
+                            ? 'Detecting live mobile GPS...'
+                            : gpsStatus === 'ready'
+                              ? `Live GPS Ready ${formatAccuracy(gpsLocation?.accuracy) ? `(${formatAccuracy(gpsLocation?.accuracy)})` : ''}`
+                              : gpsStatus === 'error'
+                                ? 'Location permission needed'
+                                : 'Live GPS Tracking'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {gpsStatus === 'ready' && gpsLocation && (
+                          <a
+                            href={buildGoogleMapsPlaceUrl(gpsLocation.lat, gpsLocation.lng)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Preview location on Google Maps"
+                            className="h-7 px-2 rounded-lg border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-700 text-[11px] font-medium inline-flex items-center gap-1"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Map</span>
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void captureDeviceLocation(false)}
+                          disabled={gpsStatus === 'locating'}
+                          title="Refresh GPS location"
+                          className={`h-7 px-2 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                            gpsStatus === 'error'
+                              ? 'border-amber-300 bg-white text-amber-800 hover:bg-amber-100'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 ${gpsStatus === 'locating' ? 'animate-spin' : ''}`}
+                          />
+                          <span>{gpsStatus === 'error' ? 'Retry' : 'Refresh'}</span>
+                        </button>
+                      </div>
+                    </div>
+                    <p
+                      className={`text-[11px] leading-snug pl-9.5 ${
+                        gpsStatus === 'ready'
+                          ? 'text-emerald-700 font-mono tabular-nums whitespace-nowrap'
+                          : gpsStatus === 'error'
+                            ? 'text-amber-800'
+                            : 'text-slate-500'
+                      }`}
+                    >
+                      {gpsStatus === 'ready' && gpsLocation
+                        ? formatCoords(gpsLocation.lat, gpsLocation.lng)
+                        : gpsStatus === 'error'
+                          ? gpsError || 'Allow location access in browser settings, then tap Retry.'
+                          : 'Your current location will be attached when you punch in.'}
+                    </p>
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <label htmlFor="self-checkin-notes" className="block text-xs font-semibold text-slate-700">
                     {isLeaveRequest ? 'Reason for Leave' : 'Note / Remarks (Optional)'}
@@ -644,14 +834,14 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
 
                 <button
                   type="submit"
-                  disabled={isSaving}
+                  disabled={isSaving || isFetchingSubmitGps}
                   className={`w-full py-3.5 px-5 rounded-xl font-semibold text-sm text-white shadow-md transition-all inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
                     isLeaveRequest
                       ? 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-600/20'
                       : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20'
                   }`}
                 >
-                  {isSaving ? (
+                  {isSaving || isFetchingSubmitGps ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : isLeaveRequest ? (
                     <FileText className="w-4 h-4" />
@@ -659,9 +849,11 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
                     <LogIn className="w-4 h-4" />
                   )}
                   <span>
-                    {isLeaveRequest
-                      ? 'Submit Leave Request'
-                      : `Check In Now (${formatTime12Hour(liveTime24)})`}
+                    {isFetchingSubmitGps
+                      ? 'Capturing Live GPS...'
+                      : isLeaveRequest
+                        ? 'Submit Leave Request'
+                        : `Check In Now (${formatTime12Hour(liveTime24)})`}
                   </span>
                 </button>
               </form>
@@ -708,6 +900,37 @@ export const EmployeeSelfAttendancePortal: React.FC<EmployeeSelfAttendancePortal
                   <p className="text-xs text-emerald-800 bg-white/70 px-3 py-2 rounded-lg border border-emerald-200/70">
                     Note: {existingTodayRecord.notes}
                   </p>
+                )}
+
+                {savedPunchInLocation && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-white/80 px-3 py-2 rounded-lg border border-emerald-200/70">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold text-emerald-900">
+                          Punch-in GPS recorded
+                          {formatAccuracy(savedPunchInLocation.accuracy)
+                            ? ` (${formatAccuracy(savedPunchInLocation.accuracy)})`
+                            : ''}
+                        </p>
+                        <p className="text-[10px] font-mono text-emerald-700 truncate tabular-nums">
+                          {formatCoords(savedPunchInLocation.lat, savedPunchInLocation.lng)}
+                        </p>
+                      </div>
+                    </div>
+                    <a
+                      href={buildGoogleMapsPlaceUrl(
+                        savedPunchInLocation.lat,
+                        savedPunchInLocation.lng
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1 bg-emerald-100/70 hover:bg-emerald-100 px-2.5 py-1 rounded-md shrink-0"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>View Map</span>
+                    </a>
+                  </div>
                 )}
 
                 {existingTodayRecord.checkOutTime && (

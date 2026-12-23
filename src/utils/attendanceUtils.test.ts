@@ -796,5 +796,66 @@ test('sanitizeSingleEmployeeForSelf strips private HR fields and validateEmploye
     ),
     null
   );
+
+  // Preserves valid live GPS coordinates on self check-in and carries them forward on punch-out
+  const checkInWithGps = validateEmployeeSelfSubmission(
+    {
+      id: 'att-emp-gps',
+      employeeId: 'emp-gps',
+      date: today,
+      status: 'Late',
+      checkInTime: '10:15',
+      checkInLat: 23.810332,
+      checkInLng: 90.412518,
+      checkInAccuracy: 18,
+      checkInLocationAt: '2026-12-13T04:15:00.000Z',
+      notes: 'Arrived',
+    },
+    [],
+    'emp-gps',
+    today
+  );
+  assert.ok(checkInWithGps);
+  assert.equal(checkInWithGps.checkInLat, 23.810332);
+  assert.equal(checkInWithGps.checkInLng, 90.412518);
+  assert.equal(checkInWithGps.checkInAccuracy, 18);
+
+  const punchOutWithGps = validateEmployeeSelfSubmission(
+    {
+      id: 'att-emp-gps',
+      employeeId: 'emp-gps',
+      date: today,
+      status: 'Late',
+      checkOutTime: '19:00',
+      workingHours: 8.8,
+      overtimeHours: 0,
+    },
+    [checkInWithGps],
+    'emp-gps',
+    today
+  );
+  assert.ok(punchOutWithGps);
+  assert.equal(punchOutWithGps.checkInLat, 23.810332);
+  assert.equal(punchOutWithGps.checkInLng, 90.412518);
+  assert.equal(punchOutWithGps.checkInAccuracy, 18);
+
+  // Drops invalid GPS coordinates instead of storing corrupt values
+  const checkInBadGps = validateEmployeeSelfSubmission(
+    {
+      id: 'att-emp-bad',
+      employeeId: 'emp-bad',
+      date: today,
+      status: 'Present',
+      checkInTime: '09:50',
+      checkInLat: 999,
+      checkInLng: -500,
+    },
+    [],
+    'emp-bad',
+    today
+  );
+  assert.ok(checkInBadGps);
+  assert.equal(checkInBadGps.checkInLat, undefined);
+  assert.equal(checkInBadGps.checkInLng, undefined);
 });
 

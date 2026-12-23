@@ -9,6 +9,14 @@ import {
 } from '../types';
 import { getIntegrationConfig, isSupabaseConfigured } from './integrations';
 import { normalizePaymentMethod, PAYMENT_METHOD_ORDER } from '../utils/salaryUtils';
+import {
+  appendLocationTagToNote,
+  extractLocationFromNote,
+  getLocationFromAttendanceRecord,
+  isValidLatLng,
+  roundCoord,
+  stripLocationTagFromNote,
+} from '../utils/locationUtils';
 
 export interface SupabaseEmployeeRow {
   id: string;
@@ -130,6 +138,11 @@ export interface SupabaseAttendanceRow {
   check_out: string | null;
   working_hours: number | null;
   note: string | null;
+  check_in_lat?: number | null;
+  check_in_lng?: number | null;
+  check_in_accuracy?: number | null;
+  check_in_location_at?: string | null;
+  check_in_location_label?: string | null;
 }
 
 export function mapRowToEmployee(row: SupabaseEmployeeRow): Employee {
@@ -198,6 +211,21 @@ export function mapRowToAttendance(row: SupabaseAttendanceRow): AttendanceRecord
     row.status === 'Late' || row.status === 'Absent' || row.status === 'Leave'
       ? row.status
       : 'Present';
+  const { cleanNote, location: noteLocation } = extractLocationFromNote(row.note);
+  const hasColumnCoords = isValidLatLng(row.check_in_lat, row.check_in_lng);
+  const resolvedLat = hasColumnCoords ? roundCoord(row.check_in_lat!) : noteLocation?.lat;
+  const resolvedLng = hasColumnCoords ? roundCoord(row.check_in_lng!) : noteLocation?.lng;
+  const resolvedAccuracy =
+    hasColumnCoords &&
+    typeof row.check_in_accuracy === 'number' &&
+    Number.isFinite(row.check_in_accuracy) &&
+    row.check_in_accuracy > 0
+      ? Math.round(row.check_in_accuracy)
+      : noteLocation?.accuracy;
+  const resolvedAt =
+    (hasColumnCoords && row.check_in_location_at) || noteLocation?.capturedAt || undefined;
+  const resolvedLabel = (row.check_in_location_label || '').trim() || noteLocation?.label;
+
   return {
     id: row.id,
     employeeId: row.employee_id,
@@ -206,14 +234,46 @@ export function mapRowToAttendance(row: SupabaseAttendanceRow): AttendanceRecord
     checkInTime: row.check_in ?? undefined,
     checkOutTime: row.check_out ?? undefined,
     workingHours: row.working_hours !== null && row.working_hours !== undefined ? Number(row.working_hours) : 0,
-    notes: row.note ?? '',
+    notes: cleanNote,
+    ...(isValidLatLng(resolvedLat, resolvedLng)
+      ? {
+          checkInLat: resolvedLat,
+          checkInLng: resolvedLng,
+          ...(resolvedAccuracy ? { checkInAccuracy: resolvedAccuracy } : {}),
+          ...(resolvedAt ? { checkInLocationAt: resolvedAt } : {}),
+          ...(resolvedLabel ? { checkInLocationLabel: resolvedLabel } : {}),
+        }
+      : {}),
   };
 }
 
 export function mapAttendanceToRow(
   record: AttendanceRecord,
-  employeeName: string
+  employeeName: string,
+  includeLocationColumns: boolean = false
 ): SupabaseAttendanceRow {
+  const cleanNote = stripLocationTagFromNote(record.notes);
+  const location = getLocationFromAttendanceRecord(record);
+
+  if (includeLocationColumns) {
+    return {
+      id: record.id || `att-${record.employeeId}-${record.date}`,
+      employee_id: record.employeeId,
+      employee_name: employeeName || 'Unknown Employee',
+      date: record.date,
+      status: record.status,
+      check_in: record.checkInTime ?? null,
+      check_out: record.checkOutTime ?? null,
+      working_hours: record.workingHours ?? 0,
+      note: cleanNote,
+      check_in_lat: location ? location.lat : null,
+      check_in_lng: location ? location.lng : null,
+      check_in_accuracy: location?.accuracy ?? null,
+      check_in_location_at: location?.capturedAt ?? null,
+      check_in_location_label: location?.label ?? null,
+    };
+  }
+
   return {
     id: record.id || `att-${record.employeeId}-${record.date}`,
     employee_id: record.employeeId,
@@ -223,7 +283,7 @@ export function mapAttendanceToRow(
     check_in: record.checkInTime ?? null,
     check_out: record.checkOutTime ?? null,
     working_hours: record.workingHours ?? 0,
-    note: record.notes ?? '',
+    note: appendLocationTagToNote(cleanNote, location),
   };
 }
 
@@ -252,6 +312,11 @@ export const BASE_EMPLOYEE_COLUMNS =
   'id, name, role, department, hired_date, email, phone, salary, address, status, photo_url';
 export const CORE_EMPLOYEE_COLUMNS =
   'id, name, role, department, hired_date, email, phone, salary, address, status';
+
+export const EXTENDED_ATTENDANCE_COLUMNS =
+  'id, employee_id, employee_name, date, status, check_in, check_out, working_hours, note, check_in_lat, check_in_lng, check_in_accuracy, check_in_location_at, check_in_location_label';
+export const BASE_ATTENDANCE_COLUMNS =
+  'id, employee_id, employee_name, date, status, check_in, check_out, working_hours, note';
 
 export function isMissingColumnError(
   error: { message?: string; details?: string; hint?: string; code?: string } | null | undefined,
@@ -323,10 +388,12 @@ export function isRlsPermissionError(
 let cachedClient: SupabaseClient | null = null;
 let cachedSignature = '';
 let cachedEmployeeTierIndex = 0;
+let cachedAttendanceTierIndex = 0;
 
 function resetEmployeeTierIfSignatureChanged(signature: string) {
   if (cachedSignature !== signature) {
     cachedEmployeeTierIndex = 0;
+    cachedAttendanceTierIndex = 0;
   }
 }
 
@@ -500,15 +567,32 @@ export async function fetchAttendanceFromSupabase(): Promise<AttendanceRecord[]>
   if (!client) {
     throw new Error('Supabase is not configured.');
   }
-  const { data, error } = await client
-    .from('attendance')
-    .select('id, employee_id, employee_name, date, status, check_in, check_out, working_hours, note')
-    .order('date', { ascending: false });
 
-  if (error) {
-    throw new Error(error.message || 'Failed to fetch attendance from Supabase.');
+  const columnTiers = [EXTENDED_ATTENDANCE_COLUMNS, BASE_ATTENDANCE_COLUMNS];
+  const startIndex = Math.min(cachedAttendanceTierIndex, columnTiers.length - 1);
+  let lastError: { message?: string; details?: string; hint?: string; code?: string } | null = null;
+  let lastStatus: number | undefined;
+
+  for (let i = startIndex; i < columnTiers.length; i++) {
+    const columns = columnTiers[i];
+    const { data, error, status } = await client
+      .from('attendance')
+      .select(columns)
+      .order('date', { ascending: false });
+
+    if (!error) {
+      cachedAttendanceTierIndex = i;
+      return (data as unknown as SupabaseAttendanceRow[] | null)?.map(mapRowToAttendance) || [];
+    }
+
+    lastError = error;
+    lastStatus = status;
+    if (!isMissingColumnError(error, status)) {
+      break;
+    }
   }
-  return (data as SupabaseAttendanceRow[] | null)?.map(mapRowToAttendance) || [];
+
+  throw new Error(formatSupabaseError(lastError, lastStatus, 'Failed to fetch attendance from Supabase.'));
 }
 
 export async function upsertAttendanceInSupabase(
@@ -522,34 +606,63 @@ export async function upsertAttendanceInSupabase(
   if (records.length === 0) return [];
 
   const empNameById = new Map(employees.map((e) => [e.id, e.name]));
-  const rows = records.map((rec) =>
-    mapAttendanceToRow(rec, empNameById.get(rec.employeeId) || 'Employee')
-  );
+  const tiers: Array<{ includeLocationColumns: boolean; columns: string }> = [
+    { includeLocationColumns: true, columns: EXTENDED_ATTENDANCE_COLUMNS },
+    { includeLocationColumns: false, columns: BASE_ATTENDANCE_COLUMNS },
+  ];
 
-  // Upsert by composite (employee_id, date) as primary strategy
-  const { data, error } = await client
-    .from('attendance')
-    .upsert(rows, { onConflict: 'employee_id,date' })
-    .select('id, employee_id, employee_name, date, status, check_in, check_out, working_hours, note');
+  const startIndex = Math.min(cachedAttendanceTierIndex, tiers.length - 1);
+  let lastError: { message?: string; details?: string; hint?: string; code?: string } | null = null;
+  let lastStatus: number | undefined;
 
-  if (!error) {
-    return (data as SupabaseAttendanceRow[] | null)?.map(mapRowToAttendance) || records;
-  }
+  for (let i = startIndex; i < tiers.length; i++) {
+    const tier = tiers[i];
+    const rows = records.map((rec) =>
+      mapAttendanceToRow(
+        rec,
+        empNameById.get(rec.employeeId) || 'Employee',
+        tier.includeLocationColumns
+      )
+    );
 
-  // Fallback if the user's Supabase table defines primary key on `id` without a unique constraint on (employee_id, date)
-  if (error.code === '42P10' || error.message?.toLowerCase().includes('no unique or exclusion constraint')) {
-    const { data: fallbackData, error: fallbackError } = await client
+    const { data, error, status } = await client
       .from('attendance')
-      .upsert(rows, { onConflict: 'id' })
-      .select('id, employee_id, employee_name, date, status, check_in, check_out, working_hours, note');
+      .upsert(rows, { onConflict: 'employee_id,date' })
+      .select(tier.columns);
 
-    if (fallbackError) {
-      throw new Error(fallbackError.message || 'Failed to upsert attendance in Supabase.');
+    if (!error) {
+      cachedAttendanceTierIndex = i;
+      return (data as unknown as SupabaseAttendanceRow[] | null)?.map(mapRowToAttendance) || records;
     }
-    return (fallbackData as SupabaseAttendanceRow[] | null)?.map(mapRowToAttendance) || records;
+
+    // Fallback if the user's Supabase table defines primary key on `id` without a unique constraint on (employee_id, date)
+    if (error.code === '42P10' || error.message?.toLowerCase().includes('no unique or exclusion constraint')) {
+      const { data: fallbackData, error: fallbackError, status: fallbackStatus } = await client
+        .from('attendance')
+        .upsert(rows, { onConflict: 'id' })
+        .select(tier.columns);
+
+      if (!fallbackError) {
+        cachedAttendanceTierIndex = i;
+        return (fallbackData as unknown as SupabaseAttendanceRow[] | null)?.map(mapRowToAttendance) || records;
+      }
+
+      lastError = fallbackError;
+      lastStatus = fallbackStatus;
+      if (!isMissingColumnError(fallbackError, fallbackStatus)) {
+        break;
+      }
+      continue;
+    }
+
+    lastError = error;
+    lastStatus = status;
+    if (!isMissingColumnError(error, status)) {
+      break;
+    }
   }
 
-  throw new Error(error.message || 'Failed to upsert attendance in Supabase.');
+  throw new Error(formatSupabaseError(lastError, lastStatus, 'Failed to upsert attendance in Supabase.'));
 }
 
 export async function testSupabaseConnection(
@@ -644,6 +757,13 @@ ALTER TABLE employees ADD COLUMN IF NOT EXISTS bkash_number TEXT DEFAULT '';
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS nagad_number TEXT DEFAULT '';
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS rocket_number TEXT DEFAULT '';
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS bank_account TEXT DEFAULT '';`;
+
+export const ATTENDANCE_LOCATION_COLUMNS_SQL = `-- Optional: run to store punch-in GPS coordinates in dedicated columns
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS check_in_lat DOUBLE PRECISION;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS check_in_lng DOUBLE PRECISION;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS check_in_accuracy NUMERIC;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS check_in_location_at TEXT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS check_in_location_label TEXT DEFAULT '';`;
 
 export const SUPABASE_SCHEMA_SQL = `-- Run this in your Supabase SQL Editor (safe to re-run on existing tables)
 CREATE TABLE IF NOT EXISTS employees (
