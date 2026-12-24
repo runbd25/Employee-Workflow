@@ -336,7 +336,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         { key: 'departments', label: 'departments', ok: tableStatuses.departments },
         { key: 'companySettings', label: 'company_settings', ok: tableStatuses.companySettings },
         { key: 'offerLetters', label: 'offer_letters', ok: tableStatuses.offerLetters },
-        { key: 'applications', label: 'applications', ok: tableStatuses.applications },
+        { key: 'applications', label: 'employee_applications', ok: tableStatuses.applications },
       ]
     : [];
   const missingTablesCount = tableStatusItems.filter((t) => !t.ok).length;

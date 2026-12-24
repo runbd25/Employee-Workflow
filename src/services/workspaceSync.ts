@@ -122,7 +122,7 @@ export async function probeWorkspaceTableStatuses(
     check('departments'),
     check('company_settings'),
     check('offer_letters'),
-    check('applications'),
+    check('employee_applications'),
     check('salary_payments'),
   ]);
 

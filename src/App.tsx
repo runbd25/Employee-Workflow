@@ -469,7 +469,7 @@ export default function App() {
           .then((res) => setCompanySettings(res.settings))
           .catch(() => {});
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'applications' }, () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'employee_applications' }, () => {
         void fetchApplications(integrationConfig)
           .then((res) => {
             setApplications(res.applications);
@@ -1441,7 +1441,7 @@ export default function App() {
       if (deptRes.missingTable || !statuses.departments) missing.push('departments');
       if (settingsRes.missingTable || !statuses.companySettings) missing.push('company_settings');
       if (offerRes.missingTable || !statuses.offerLetters) missing.push('offer_letters');
-      if (!statuses.applications) missing.push('applications');
+      if (!statuses.applications) missing.push('employee_applications');
 
       if (missing.length > 0) {
         showToast(
