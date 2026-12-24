@@ -131,3 +131,61 @@ test('WhatsApp normalization and share link include Bangla summary and short pri
   const waUrl = buildOfferLetterWhatsAppUrl('01712345678', offer, url);
   assert.ok(waUrl.startsWith('https://wa.me/8801712345678?text='));
 });
+
+test('custom terms encode cleanly into short URL only when edited and round-trip Bangla text', async () => {
+  const {
+    buildDefaultOfferTerms,
+    decodeOfferTermsParam,
+    encodeOfferTermsParam,
+  } = await import('./offerLetterUtils.ts');
+
+  const emp = {
+    id: 'emp-99',
+    role: 'Manager',
+    department: 'Operations',
+    hiredDate: '2026-12-20',
+    salary: 13000,
+    address: 'Nikunja-2, Dhaka',
+  };
+
+  const baseOffer = buildDefaultOfferLetter({ ...emp, name: 'Test' });
+  const defaults = buildDefaultOfferTerms(baseOffer);
+  assert.equal(defaults.length, 9);
+  assert.match(defaults[3], /শুক্রবার ছুটি/);
+  assert.match(defaults[7], /ন্যূনতম চাকরিকাল:/);
+
+  // Passing unchanged default terms should NOT add tc query param
+  const unchangedOffer = buildDefaultOfferLetter(
+    { ...emp, name: 'Test' },
+    { customTerms: defaults }
+  );
+  assert.equal(unchangedOffer.customTerms, undefined);
+  assert.equal(
+    buildShortOfferLetterUrl(emp, unchangedOffer, 'https://staff.runbd.org'),
+    'https://staff.runbd.org/o/emp-99'
+  );
+
+  // Editing a term & adding a 10th clause round-trips accurately
+  const editedTerms = [...defaults];
+  editedTerms[2] = 'প্রবেশন কাল: প্রথম ৬ মাস প্রবেশন কাল হিসেবে গণ্য হবে।';
+  editedTerms.push('অফিস সময়: সকাল ১০টা থেকে সন্ধ্যা ৭টা পর্যন্ত।');
+
+  const encoded = encodeOfferTermsParam(editedTerms);
+  assert.deepEqual(decodeOfferTermsParam(encoded), editedTerms);
+  assert.equal(decodeOfferTermsParam('not-valid-base64!!!'), undefined);
+
+  const diffEncoded = encodeOfferTermsParam(editedTerms, defaults);
+  assert.ok(diffEncoded.startsWith('d.'));
+  assert.ok(diffEncoded.length < encoded.length / 2);
+  assert.deepEqual(decodeOfferTermsParam(diffEncoded, defaults), editedTerms);
+
+  const customOffer = buildDefaultOfferLetter(
+    { ...emp, name: 'Test' },
+    { customTerms: editedTerms }
+  );
+  const customUrl = buildShortOfferLetterUrl(emp, customOffer, 'https://staff.runbd.org');
+  const parsed = new URL(customUrl);
+  assert.equal(parsed.pathname, '/o/emp-99');
+  const roundTripped = parseOfferOverridesFromSearch(parsed.search, customOffer);
+  assert.deepEqual(roundTripped.customTerms, editedTerms);
+});

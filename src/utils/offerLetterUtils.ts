@@ -9,6 +9,8 @@ export const DEFAULT_OFFER_SIGNATORY_TITLE_BN = 'ব্যবস্থাপন�
 
 export const OFFER_LETTERS_STORAGE_KEY = 'workforce_offer_letters_v1';
 
+export type OfferLetterCopyType = 'employee' | 'company' | 'both';
+
 export interface OfferLetterData {
   employeeId: string;
   serialNo: string;
@@ -24,6 +26,7 @@ export interface OfferLetterData {
   confirmedSalary?: number;
   signatoryNameBn: string;
   signatoryTitleBn: string;
+  customTerms?: string[];
 }
 
 export interface OfferLetterCustomOverrides {
@@ -37,6 +40,7 @@ export interface OfferLetterCustomOverrides {
   confirmedSalary?: number;
   signatoryNameBn?: string;
   signatoryTitleBn?: string;
+  customTerms?: string[];
 }
 
 const BANGLA_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -206,6 +210,134 @@ export function buildDefaultOfferSerial(employeeId: string, joiningDate?: string
   return `${yearPart}-${tail}`;
 }
 
+export function buildDefaultOfferTerms(
+  offer: Pick<
+    OfferLetterData,
+    'roleTitleBn' | 'responsibilitiesBn' | 'initialSalary' | 'confirmedSalary'
+  >
+): string[] {
+  const role = (offer.roleTitleBn || '').trim() || 'কর্মী';
+  const resp = (offer.responsibilitiesBn || '').trim();
+  const initSal = formatBanglaCurrency(offer.initialSalary);
+  const hasConf = typeof offer.confirmedSalary === 'number' && offer.confirmedSalary > 0;
+  const confSal = hasConf ? formatBanglaCurrency(offer.confirmedSalary!) : '';
+
+  return [
+    `${role} হিসেবে আপনি রানবিডি টিমের সাথে কাজ করবেন। আপনার প্রধান দায়িত্ব হবে ${resp}`.trim(),
+    'আপনি রানবিডি টিমের সাথে ঘনিষ্ঠভাবে কাজ করবেন এবং আমার কাছে রিপোর্ট করবেন।',
+    'কোম্পানির নীতি অনুযায়ী প্রথম ৩ মাস প্রবেশন কাল হিসেবে গণ্য হবে। ৩ মাস পর আপনার কাজ মূল্যায়ন করা হবে এবং সন্তোষজনক হলে চাকরি স্থায়ী করা হবে।',
+    'আপনি প্রতি দুই সপ্তাহে একটি শুক্রবার ছুটি পাবেন। চাকরি স্থায়ী হলে বছরে ২ সপ্তাহের অবকাশ ছুটি পাবেন।',
+    hasConf
+      ? `আপনার প্রারম্ভিক বেতন হবে মাসিক ${initSal} টাকা। প্রবেশন শেষে চাকরি স্থায়ী হলে মাসিক ${confSal} টাকা হবে।`
+      : `আপনার মাসিক বেতন হবে ${initSal} টাকা।`,
+    'কোম্পানির নীতি অনুযায়ী আপনি ব্যবসায়িক গোপন তথ্য, সফটওয়্যার প্রোগ্রাম বা সম্পদ অন্য কারও কাছে প্রকাশ করবেন না।',
+    'আপনাকে প্রতিদিন রিপোর্ট জমা দিতে হবে।',
+    'ন্যূনতম চাকরিকাল: আপনি যোগদানের তারিখ থেকে কমপক্ষে ৬ মাস কোম্পানিতে চাকরি করতে সম্মত হচ্ছেন। ৩ মাসের প্রবেশন কাল এই ৬ মাসের অন্তর্ভুক্ত। ৬ মাস পূর্ণ হওয়ার পর নিচের নোটিশ দিয়ে আপনি পদত্যাগ করতে পারবেন।',
+    'পদত্যাগ করতে চাইলে ৩০ দিন আগে নোটিশ দিতে হবে। অনিবার্য কারণে ৬ মাসের আগে চাকরি ছাড়তে হলে কর্তৃপক্ষের সাথে আলোচনা করবেন এবং প্রযোজ্য আইন অনুযায়ী নোটিশ দেবেন।',
+  ];
+}
+
+export function normalizeCustomTerms(terms?: string[]): string[] | undefined {
+  if (!Array.isArray(terms)) return undefined;
+  const cleaned = terms.map((t) => String(t ?? '').trim()).filter((t) => t.length > 0);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function areOfferTermsEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i].trim() !== b[i].trim()) return false;
+  }
+  return true;
+}
+
+export function encodeOfferTermsParam(terms: string[], defaultTerms?: string[]): string {
+  const encodeBase64Url = (obj: unknown) => {
+    const json = JSON.stringify(obj);
+    const bytes = new TextEncoder().encode(json);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  };
+
+  const fullEncoded = encodeBase64Url(terms);
+
+  if (Array.isArray(defaultTerms) && defaultTerms.length > 0 && terms.length >= defaultTerms.length) {
+    const replaced: Record<string, string> = {};
+    for (let i = 0; i < defaultTerms.length; i += 1) {
+      if ((terms[i] || '').trim() !== (defaultTerms[i] || '').trim()) {
+        replaced[String(i)] = (terms[i] || '').trim();
+      }
+    }
+    const added = terms.slice(defaultTerms.length).map((t) => t.trim()).filter(Boolean);
+    const diffPayload: { r?: Record<string, string>; a?: string[] } = {};
+    if (Object.keys(replaced).length > 0) diffPayload.r = replaced;
+    if (added.length > 0) diffPayload.a = added;
+    if (diffPayload.r || diffPayload.a) {
+      const diffEncoded = `d.${encodeBase64Url(diffPayload)}`;
+      if (diffEncoded.length < fullEncoded.length) {
+        return diffEncoded;
+      }
+    }
+  }
+
+  return fullEncoded;
+}
+
+export function decodeOfferTermsParam(
+  encoded?: string | null,
+  defaultTerms?: string[]
+): string[] | undefined {
+  const trimmed = (encoded || '').trim();
+  if (!trimmed) return undefined;
+  const decodeJson = (payload: string): unknown => {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (base64.length % 4)) % 4;
+    const binary = atob(base64 + '='.repeat(padLen));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  };
+
+  try {
+    if (trimmed.startsWith('d.')) {
+      const parsed = decodeJson(trimmed.slice(2)) as {
+        r?: Record<string, string>;
+        a?: string[];
+      };
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+      if (!Array.isArray(defaultTerms) || defaultTerms.length === 0) return undefined;
+      const merged = [...defaultTerms];
+      if (parsed.r && typeof parsed.r === 'object') {
+        for (const [idxStr, val] of Object.entries(parsed.r)) {
+          const idx = Number(idxStr);
+          if (Number.isInteger(idx) && idx >= 0 && idx < merged.length && typeof val === 'string') {
+            merged[idx] = val;
+          }
+        }
+      }
+      if (Array.isArray(parsed.a)) {
+        for (const extra of parsed.a) {
+          if (typeof extra === 'string' && extra.trim()) {
+            merged.push(extra.trim());
+          }
+        }
+      }
+      return normalizeCustomTerms(merged);
+    }
+
+    const parsed = decodeJson(trimmed);
+    if (!Array.isArray(parsed)) return undefined;
+    return normalizeCustomTerms(parsed);
+  } catch {
+    return undefined;
+  }
+}
+
 export function buildDefaultOfferLetter(
   employee: Pick<Employee, 'id' | 'name' | 'role' | 'department' | 'hiredDate' | 'salary' | 'address'> & {
     phone?: string;
@@ -231,6 +363,20 @@ export function buildDefaultOfferLetter(
       ? Math.round(overrides.confirmedSalary)
       : undefined;
 
+  const roleTitleBn = (overrides?.roleTitleBn || '').trim() || profile.roleTitleBn;
+  const responsibilitiesBn = (overrides?.responsibilitiesBn || '').trim() || profile.responsibilitiesBn;
+  const cleanedCustomTerms = normalizeCustomTerms(overrides?.customTerms);
+  const defaultTerms = buildDefaultOfferTerms({
+    roleTitleBn,
+    responsibilitiesBn,
+    initialSalary,
+    confirmedSalary,
+  });
+  const effectiveCustomTerms =
+    cleanedCustomTerms && !areOfferTermsEqual(cleanedCustomTerms, defaultTerms)
+      ? cleanedCustomTerms
+      : undefined;
+
   return {
     employeeId: employee.id,
     serialNo: (overrides?.serialNo || '').trim() || buildDefaultOfferSerial(employee.id, baseJoining),
@@ -240,14 +386,15 @@ export function buildDefaultOfferLetter(
     employeeAddress: (overrides?.employeeAddress ?? employee.address ?? '').trim(),
     employeePhone: (employee.phone || '').trim() || undefined,
     department: (employee.department || '').trim(),
-    roleTitleBn: (overrides?.roleTitleBn || '').trim() || profile.roleTitleBn,
-    responsibilitiesBn: (overrides?.responsibilitiesBn || '').trim() || profile.responsibilitiesBn,
+    roleTitleBn,
+    responsibilitiesBn,
     initialSalary,
     ...(confirmedSalary ? { confirmedSalary } : {}),
     signatoryNameBn:
       (overrides?.signatoryNameBn || '').trim() || DEFAULT_OFFER_SIGNATORY_NAME_BN,
     signatoryTitleBn:
       (overrides?.signatoryTitleBn || '').trim() || DEFAULT_OFFER_SIGNATORY_TITLE_BN,
+    ...(effectiveCustomTerms ? { customTerms: effectiveCustomTerms } : {}),
   };
 }
 
@@ -256,7 +403,13 @@ export function buildDefaultOfferLetter(
  * (serial number, confirmed salary, dates, department role/responsibilities)
  * work across devices without making the WhatsApp URL bloated or requiring a DB migration.
  */
-export function parseOfferOverridesFromSearch(search: string): OfferLetterCustomOverrides {
+export function parseOfferOverridesFromSearch(
+  search: string,
+  baseOffer?: Pick<
+    OfferLetterData,
+    'roleTitleBn' | 'responsibilitiesBn' | 'initialSalary' | 'confirmedSalary'
+  >
+): OfferLetterCustomOverrides {
   const params = new URLSearchParams(search || '');
   const overrides: OfferLetterCustomOverrides = {};
 
@@ -295,6 +448,12 @@ export function parseOfferOverridesFromSearch(search: string): OfferLetterCustom
 
   const st = params.get('st')?.trim();
   if (st) overrides.signatoryTitleBn = st;
+
+  const tc = decodeOfferTermsParam(
+    params.get('tc'),
+    baseOffer ? buildDefaultOfferTerms(baseOffer) : undefined
+  );
+  if (tc && tc.length > 0) overrides.customTerms = tc;
 
   return overrides;
 }
@@ -344,6 +503,12 @@ export function buildShortOfferLetterUrl(
   }
   if (offer.signatoryTitleBn.trim() && offer.signatoryTitleBn.trim() !== DEFAULT_OFFER_SIGNATORY_TITLE_BN) {
     params.set('st', offer.signatoryTitleBn.trim());
+  }
+  if (offer.customTerms && offer.customTerms.length > 0) {
+    const defaultTerms = buildDefaultOfferTerms(offer);
+    if (!areOfferTermsEqual(offer.customTerms, defaultTerms)) {
+      params.set('tc', encodeOfferTermsParam(offer.customTerms, defaultTerms));
+    }
   }
 
   const qs = params.toString();

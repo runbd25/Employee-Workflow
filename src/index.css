@@ -60,6 +60,11 @@
     page-break-after: avoid;
     break-after: avoid;
   }
+
+  .offer-letter-print-sheet.offer-copy-break {
+    page-break-after: always !important;
+    break-after: page !important;
+  }
 }
 
 .font-bengali {
@@ -68,6 +73,6 @@
 
 @page offer-a4 {
   size: A4 portrait;
-  margin: 12mm 16mm 12mm 16mm;
+  margin: 11mm 15mm 11mm 15mm;
 }
 

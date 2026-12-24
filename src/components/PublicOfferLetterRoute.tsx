@@ -97,7 +97,9 @@ export const PublicOfferLetterRoute: React.FC<PublicOfferLetterRouteProps> = ({
   const offer = useMemo(() => {
     if (!employee) return null;
     const overrides = parseOfferOverridesFromSearch(search);
-    return buildDefaultOfferLetter(employee, overrides);
+    const baseOffer = buildDefaultOfferLetter(employee, { ...overrides, customTerms: undefined });
+    const resolvedOverrides = parseOfferOverridesFromSearch(search, baseOffer);
+    return buildDefaultOfferLetter(employee, resolvedOverrides);
   }, [employee, search]);
 
   const handleCopyLink = async () => {
