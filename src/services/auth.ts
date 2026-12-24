@@ -9,6 +9,9 @@ export const FIXED_ADMIN_PASSWORD = 'Run@#26BD';
 export const FIXED_OPERATOR_USERNAME = 'attendance@runbd';
 export const FIXED_OPERATOR_PASSWORD = 'Att@#26BD';
 
+export const FIXED_SALARY_MANAGER_USERNAME = 'salary@runbd';
+export const FIXED_SALARY_MANAGER_PASSWORD = 'Sal@#26BD';
+
 export const FIXED_ADMIN_ACCOUNT: AdminAccount = {
   name: 'RunBD Admin',
   email: FIXED_ADMIN_USERNAME,
@@ -25,6 +28,15 @@ export const FIXED_OPERATOR_ACCOUNT: AdminAccount = {
   salt: '',
   createdAt: '2026-01-01T00:00:00.000Z',
   role: 'attendance_operator',
+};
+
+export const FIXED_SALARY_MANAGER_ACCOUNT: AdminAccount = {
+  name: 'Salary Manager',
+  email: FIXED_SALARY_MANAGER_USERNAME,
+  passwordHash: '',
+  salt: '',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  role: 'salary_manager',
 };
 
 export interface AuthSessionState {
@@ -53,6 +65,10 @@ export function getAdminAccount(): AdminAccount {
 
 export function getOperatorAccount(): AdminAccount {
   return FIXED_OPERATOR_ACCOUNT;
+}
+
+export function getSalaryManagerAccount(): AdminAccount {
+  return FIXED_SALARY_MANAGER_ACCOUNT;
 }
 
 export const DEFAULT_PUBLIC_PORTAL_ORIGIN = 'https://staff.runbd.org';
@@ -367,6 +383,12 @@ export function authenticateUser(
   ) {
     matchedAccount = FIXED_OPERATOR_ACCOUNT;
     matchedRole = 'attendance_operator';
+  } else if (
+    normalizedInput === FIXED_SALARY_MANAGER_USERNAME.toLowerCase() &&
+    password === FIXED_SALARY_MANAGER_PASSWORD
+  ) {
+    matchedAccount = FIXED_SALARY_MANAGER_ACCOUNT;
+    matchedRole = 'salary_manager';
   }
 
   if (matchedAccount && matchedRole) {
@@ -457,6 +479,17 @@ export function getActiveSession(
         authenticated: true,
         role: 'attendance_operator',
         account: FIXED_OPERATOR_ACCOUNT,
+      };
+    }
+
+    if (
+      email === FIXED_SALARY_MANAGER_USERNAME.toLowerCase() &&
+      parsed?.role === 'salary_manager'
+    ) {
+      return {
+        authenticated: true,
+        role: 'salary_manager',
+        account: FIXED_SALARY_MANAGER_ACCOUNT,
       };
     }
 

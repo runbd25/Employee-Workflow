@@ -11,6 +11,7 @@ export type AppTab =
   | 'settings';
 
 export const OPERATOR_PORTAL_PATH = '/attendance-portal';
+export const SALARY_PORTAL_PATH = '/salary-portal';
 export const EMPLOYEE_SELF_PORTAL_PATH = '/checkin';
 export const EMPLOYEE_APPLY_PORTAL_PATH = '/apply';
 export const LEGACY_EMPLOYEE_SELF_PORTAL_PATH = '/my-attendance';
@@ -207,6 +208,11 @@ export function isOperatorPortalPathname(rawPathname: string): boolean {
   return normalized === OPERATOR_PORTAL_PATH;
 }
 
+export function isSalaryPortalPathname(rawPathname: string): boolean {
+  const normalized = normalizePathname(rawPathname).toLowerCase();
+  return normalized === SALARY_PORTAL_PATH;
+}
+
 export function isEmployeeApplyPortalPathname(rawPathname: string): boolean {
   const normalized = normalizePathname(rawPathname).toLowerCase();
   return (
@@ -366,6 +372,16 @@ export function resolveCanonicalPathForRole(
     };
   }
 
+  if (role === 'salary_manager') {
+    return {
+      path: SALARY_PORTAL_PATH,
+      tab: 'salary',
+      isOperatorPortal: false,
+      isEmployeeSelfPortal: false,
+      needsReplace: normalized !== SALARY_PORTAL_PATH,
+    };
+  }
+
   if (role === 'employee_self') {
     return {
       path: EMPLOYEE_SELF_PORTAL_PATH,
@@ -376,7 +392,11 @@ export function resolveCanonicalPathForRole(
     };
   }
 
-  if (isOperatorPortalPathname(normalized) || isEmployeeSelfPortalPathname(normalized)) {
+  if (
+    isOperatorPortalPathname(normalized) ||
+    isSalaryPortalPathname(normalized) ||
+    isEmployeeSelfPortalPathname(normalized)
+  ) {
     return {
       path: TAB_ROUTE_PATHS.dashboard,
       tab: 'dashboard',
@@ -423,6 +443,9 @@ export function getRouteTitle(
   }
   if (role === 'attendance_operator') {
     return `Daily Attendance Portal · ${brand}`;
+  }
+  if (role === 'salary_manager') {
+    return `Salary & Payouts Portal · ${brand}`;
   }
   if (role === 'employee_self') {
     return `My Attendance Portal · ${brand}`;

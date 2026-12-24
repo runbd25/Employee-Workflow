@@ -132,7 +132,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 Workspace Login
               </h2>
               <p className="text-xs text-slate-500 font-medium">
-                Sign in as Admin, Attendance Officer, or Staff (using Phone / Email &amp; 6-digit PIN).
+                Sign in as Admin, Attendance Officer, Salary Manager, or Staff (using Phone / Email &amp; 6-digit PIN).
               </p>
             </div>
 

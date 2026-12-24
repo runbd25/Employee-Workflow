@@ -7,6 +7,8 @@ import {
   FIXED_ADMIN_PASSWORD,
   FIXED_OPERATOR_USERNAME,
   FIXED_OPERATOR_PASSWORD,
+  FIXED_SALARY_MANAGER_USERNAME,
+  FIXED_SALARY_MANAGER_PASSWORD,
   authenticateAdmin,
   authenticateUser,
   getActiveSession,
@@ -14,6 +16,7 @@ import {
   clearAdminSession,
   getAdminAccount,
   getOperatorAccount,
+  getSalaryManagerAccount,
   getInitials,
   DEFAULT_PUBLIC_PORTAL_ORIGIN,
   normalizePublicPortalOrigin,
@@ -108,6 +111,37 @@ test('authenticateUser supports attendance_operator credentials and isolates rol
   storage.setItem(
     ADMIN_SESSION_KEY,
     JSON.stringify({ authenticated: true, email: 'unknown@runbd', role: 'attendance_operator' })
+  );
+  assert.equal(getActiveSession(storage), null);
+});
+
+test('authenticateUser supports salary_manager credentials and isolates roles', () => {
+  const storage = new MemoryStorage();
+  assert.equal(FIXED_SALARY_MANAGER_USERNAME, 'salary@runbd');
+  assert.equal(FIXED_SALARY_MANAGER_PASSWORD, 'Sal@#26BD');
+  assert.equal(getSalaryManagerAccount().role, 'salary_manager');
+
+  // Cannot cross-authenticate with admin or attendance operator passwords
+  assert.equal(authenticateUser('salary@runbd', FIXED_ADMIN_PASSWORD, storage).success, false);
+  assert.equal(authenticateUser('salary@runbd', FIXED_OPERATOR_PASSWORD, storage).success, false);
+  assert.equal(authenticateUser('admin@runbd', FIXED_SALARY_MANAGER_PASSWORD, storage).success, false);
+  assert.equal(authenticateUser('salary@runbd', 'sal@#26bd', storage).success, false);
+
+  // Valid login persists salary_manager role
+  const salLogin = authenticateUser('  Salary@RunBD ', FIXED_SALARY_MANAGER_PASSWORD, storage);
+  assert.equal(salLogin.success, true);
+  assert.equal(salLogin.role, 'salary_manager');
+  assert.equal(salLogin.account?.email, FIXED_SALARY_MANAGER_USERNAME);
+
+  const active = getActiveSession(storage);
+  assert.equal(active?.authenticated, true);
+  assert.equal(active?.role, 'salary_manager');
+  assert.equal(active?.account.email, FIXED_SALARY_MANAGER_USERNAME);
+
+  // Mismatched email/role session is rejected
+  storage.setItem(
+    ADMIN_SESSION_KEY,
+    JSON.stringify({ authenticated: true, email: FIXED_OPERATOR_USERNAME, role: 'salary_manager' })
   );
   assert.equal(getActiveSession(storage), null);
 });

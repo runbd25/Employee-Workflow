@@ -6,8 +6,10 @@ import {
   getRouteTitle,
   TAB_ROUTE_PATHS,
   OPERATOR_PORTAL_PATH,
+  SALARY_PORTAL_PATH,
   EMPLOYEE_SELF_PORTAL_PATH,
   isOperatorPortalPathname,
+  isSalaryPortalPathname,
   isEmployeeSelfPortalPathname,
   isSalaryReceiptPathname,
   parseSalaryReceiptPath,
@@ -131,6 +133,10 @@ test('getRouteTitle formats page titles cleanly for login and authenticated rout
     'Daily Attendance Portal · RunBD'
   );
   assert.equal(
+    getRouteTitle('salary', 'RunBD', true, 'salary_manager'),
+    'Salary & Payouts Portal · RunBD'
+  );
+  assert.equal(
     getRouteTitle('attendance', 'RunBD', true, 'employee_self'),
     'My Attendance Portal · RunBD'
   );
@@ -237,6 +243,40 @@ test('resolveCanonicalPathForRole strictly locks attendance_operator and employe
     isEmployeeSelfPortal: false,
     needsReplace: false,
   });
+
+  // Salary manager is strictly locked to /salary-portal
+  assert.equal(SALARY_PORTAL_PATH, '/salary-portal');
+  assert.equal(isSalaryPortalPathname('/salary-portal/'), true);
+  assert.equal(isSalaryPortalPathname('/salary'), false);
+  for (const blockedPath of [
+    '/',
+    '/login',
+    '/dashboard',
+    '/daily-attendance',
+    '/applications',
+    '/employee-sheets',
+    '/employee-list',
+    '/analytics',
+    '/settings',
+    '/attendance-portal',
+    '/checkin',
+    '/salary',
+  ]) {
+    const resolved = resolveCanonicalPathForRole(blockedPath, true, 'salary_manager');
+    assert.equal(resolved.path, '/salary-portal');
+    assert.equal(resolved.tab, 'salary');
+    assert.equal(resolved.isOperatorPortal, false);
+    assert.equal(resolved.isEmployeeSelfPortal, false);
+    assert.equal(resolved.needsReplace, true);
+  }
+  assert.equal(
+    resolveCanonicalPathForRole('/salary-portal', true, 'salary_manager').needsReplace,
+    false
+  );
+  assert.equal(
+    resolveCanonicalPathForRole('/salary-portal', true, 'admin').path,
+    '/dashboard'
+  );
 });
 
 test('salary receipt public route helpers parse short /r/ and legacy /receipt/ links cleanly', () => {

@@ -107,6 +107,7 @@ import { SettingsView } from './components/SettingsView';
 import { NotificationModal, buildTodayNotifications } from './components/NotificationModal';
 import { AuthScreen } from './components/AuthScreen';
 import { OperatorAttendancePortal } from './components/OperatorAttendancePortal';
+import { SalaryManagerPortal } from './components/SalaryManagerPortal';
 import { EmployeeSelfAttendancePortal } from './components/EmployeeSelfAttendancePortal';
 import { ToastContainer, ToastMessage } from './components/Toast';
 import { INITIAL_SETTINGS, getDateString } from './data/initialData';
@@ -123,11 +124,13 @@ import {
   AppTab,
   TAB_ROUTE_PATHS,
   OPERATOR_PORTAL_PATH,
+  SALARY_PORTAL_PATH,
   EMPLOYEE_SELF_PORTAL_PATH,
   EMPLOYEE_APPLY_PORTAL_PATH,
   buildRoutePath,
   parsePathname,
   isOperatorPortalPathname,
+  isSalaryPortalPathname,
   isEmployeeSelfPortalPathname,
   isEmployeeApplyPortalPathname,
   isSalaryReceiptPathname,
@@ -196,6 +199,7 @@ export default function App() {
   const pendingRedirectRef = useRef<{ tab: AppTab; employeeId?: string } | null>(
     !initialParsedRoute.isLoginPath &&
       !isOperatorPortalPathname(initialPathname) &&
+      !isSalaryPortalPathname(initialPathname) &&
       !isEmployeeSelfPortalPathname(initialPathname) &&
       !isSalaryReceiptPathname(initialPathname) &&
       !isOfferLetterPathname(initialPathname)
@@ -365,9 +369,14 @@ export default function App() {
     void loadWorkspaceData(integrationConfig);
   }, [integrationConfig, loadWorkspaceData]);
 
-  // Role isolation: load salary records only for Admin & Attendance Manager (blocked for employee_self)
+  // Role isolation: load salary records only for Admin, Attendance Manager & Salary Manager (blocked for employee_self)
   useEffect(() => {
-    if (!isAuthenticated || (sessionRole !== 'admin' && sessionRole !== 'attendance_operator')) {
+    if (
+      !isAuthenticated ||
+      (sessionRole !== 'admin' &&
+        sessionRole !== 'attendance_operator' &&
+        sessionRole !== 'salary_manager')
+    ) {
       setSalaryPayments([]);
       return;
     }
@@ -426,7 +435,11 @@ export default function App() {
         return;
       }
       if (event.key === SALARY_PAYMENTS_STORAGE_KEY) {
-        if (sessionRole === 'admin' || sessionRole === 'attendance_operator') {
+        if (
+          sessionRole === 'admin' ||
+          sessionRole === 'attendance_operator' ||
+          sessionRole === 'salary_manager'
+        ) {
           setSalaryPayments(getLocalSalaryPayments());
         }
         return;
@@ -478,7 +491,11 @@ export default function App() {
           .catch(() => {});
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'salary_payments' }, () => {
-        if (sessionRole === 'admin' || sessionRole === 'attendance_operator') {
+        if (
+          sessionRole === 'admin' ||
+          sessionRole === 'attendance_operator' ||
+          sessionRole === 'salary_manager'
+        ) {
           void fetchSalaryPayments(integrationConfig)
             .then((res) => setSalaryPayments(res.payments))
             .catch(() => {});
@@ -555,6 +572,10 @@ export default function App() {
       if (window.location.pathname !== OPERATOR_PORTAL_PATH) {
         window.history.replaceState({ isOperatorPortal: true }, '', OPERATOR_PORTAL_PATH);
       }
+    } else if (sessionRole === 'salary_manager') {
+      if (window.location.pathname !== SALARY_PORTAL_PATH) {
+        window.history.replaceState({ isSalaryPortal: true }, '', SALARY_PORTAL_PATH);
+      }
     } else if (sessionRole === 'employee_self') {
       const isValidSelfPath =
         window.location.pathname === EMPLOYEE_SELF_PORTAL_PATH ||
@@ -578,6 +599,7 @@ export default function App() {
         (window.location.pathname === '/' ||
           window.location.pathname === '/login' ||
           isOperatorPortalPathname(window.location.pathname) ||
+          isSalaryPortalPathname(window.location.pathname) ||
           isEmployeeSelfPortalPathname(window.location.pathname) ||
           resolved.needsReplace)
       ) {
@@ -611,6 +633,13 @@ export default function App() {
       if (sessionRole === 'attendance_operator') {
         if (window.location.pathname !== OPERATOR_PORTAL_PATH) {
           window.history.replaceState({ isOperatorPortal: true }, '', OPERATOR_PORTAL_PATH);
+        }
+        return;
+      }
+
+      if (sessionRole === 'salary_manager') {
+        if (window.location.pathname !== SALARY_PORTAL_PATH) {
+          window.history.replaceState({ isSalaryPortal: true }, '', SALARY_PORTAL_PATH);
         }
         return;
       }
@@ -686,6 +715,17 @@ export default function App() {
       setSelectedSheetEmployeeId(null);
       if (typeof window !== 'undefined' && window.location.pathname !== OPERATOR_PORTAL_PATH) {
         window.history.replaceState({ isOperatorPortal: true }, '', OPERATOR_PORTAL_PATH);
+      }
+      showToast(`Signed in as ${account.name}.`, 'success');
+      return;
+    }
+
+    if (role === 'salary_manager') {
+      setActiveTab('salary');
+      setSelectedSheetEmployeeId(null);
+      setSelectedSalaryEmployeeId(null);
+      if (typeof window !== 'undefined' && window.location.pathname !== SALARY_PORTAL_PATH) {
+        window.history.replaceState({ isSalaryPortal: true }, '', SALARY_PORTAL_PATH);
       }
       showToast(`Signed in as ${account.name}.`, 'success');
       return;
@@ -1586,6 +1626,33 @@ export default function App() {
           onSaveSingleAttendance={handleSaveSingleAttendance}
           onCheckOutRecord={handleCheckOutRecord}
           onReviewApplication={handleReviewApplication}
+          onSaveSalaryPayment={handleSaveSalaryPayment}
+          onDeleteSalaryPayment={handleDeleteSalaryPayment}
+          onLogout={handleLogout}
+          showToast={showToast}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  if (sessionRole === 'salary_manager') {
+    const salaryEmployees = sanitizeEmployeesForSalary(employees);
+
+    return (
+      <>
+        <SalaryManagerPortal
+          employees={salaryEmployees}
+          salaryPayments={salaryPayments}
+          companySettings={companySettings}
+          managerName={sessionAccount.name}
+          managerEmail={sessionAccount.email}
+          isLoadingData={isLoadingData}
+          isSavingSalary={isSavingSalary}
+          googleSheetsConfigured={isGoogleSheetsConfigured(integrationConfig)}
+          isSyncingSalaryTabs={isSyncingSalaryTabs}
+          onSyncAllSalaryTabs={handleSyncAllSalaryTabs}
+          onSyncEmployeeSalaryTab={handleSyncEmployeeSalaryTab}
           onSaveSalaryPayment={handleSaveSalaryPayment}
           onDeleteSalaryPayment={handleDeleteSalaryPayment}
           onLogout={handleLogout}

@@ -59,7 +59,7 @@ export interface CompanySettings {
   timezone: string;
 }
 
-export type UserRole = 'admin' | 'attendance_operator' | 'employee_self';
+export type UserRole = 'admin' | 'attendance_operator' | 'salary_manager' | 'employee_self';
 
 export interface OperatorEmployee {
   id: string;

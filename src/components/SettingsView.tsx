@@ -26,10 +26,13 @@ import {
   Pencil,
   Check,
   X,
+  Wallet,
 } from 'lucide-react';
 import {
   FIXED_OPERATOR_USERNAME,
   FIXED_OPERATOR_PASSWORD,
+  FIXED_SALARY_MANAGER_USERNAME,
+  FIXED_SALARY_MANAGER_PASSWORD,
   DEFAULT_PUBLIC_PORTAL_ORIGIN,
   normalizePublicPortalOrigin,
 } from '../services/auth';
@@ -112,6 +115,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   );
   const [showAnonKey, setShowAnonKey] = useState<boolean>(false);
   const [showOperatorPassword, setShowOperatorPassword] = useState<boolean>(false);
+  const [showSalaryPassword, setShowSalaryPassword] = useState<boolean>(false);
   const [isTestingConnection, setIsTestingConnection] = useState<boolean>(false);
   const [integrationStatus, setIntegrationStatus] = useState<{
     ok: boolean;
@@ -1063,6 +1067,79 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <p className="text-[11px] font-semibold text-slate-500">Isolated Portal URL</p>
             <p className="text-xs sm:text-sm font-mono font-medium text-indigo-700 mt-1">
               /attendance-portal
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Salary & Payout Manager Access Card (Admin-only view) */}
+      <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/80 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="flex items-start gap-3">
+            <Wallet className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm sm:text-base font-semibold text-slate-900">
+                  Salary &amp; Payout Manager Access (Restricted Portal)
+                </h3>
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  Salary &amp; Payouts Only
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Dedicated account for handling monthly payroll, recording/editing salary
+                installments, digital receipts, WhatsApp payment links, and salary sheets only.
+                No access to Attendance, Applications, Employee Directory, Analytics, or Settings.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              void handleCopySnippet(
+                'Salary Manager Credentials',
+                `Username: ${FIXED_SALARY_MANAGER_USERNAME}\nPassword: ${FIXED_SALARY_MANAGER_PASSWORD}\nPortal: /salary-portal`
+              )
+            }
+            className="h-9 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3.5 rounded-lg font-medium text-xs transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            <span>Copy Credentials</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200/80">
+            <p className="text-[11px] font-semibold text-slate-500">Username / Email</p>
+            <p className="text-xs sm:text-sm font-mono font-semibold text-slate-900 mt-1 select-all">
+              {FIXED_SALARY_MANAGER_USERNAME}
+            </p>
+          </div>
+
+          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold text-slate-500">Password</p>
+              <p className="text-xs sm:text-sm font-mono font-semibold text-slate-900 mt-1 tabular-nums">
+                {showSalaryPassword ? FIXED_SALARY_MANAGER_PASSWORD : '•••••••••'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSalaryPassword((prev) => !prev)}
+              aria-label={
+                showSalaryPassword ? 'Hide salary manager password' : 'Show salary manager password'
+              }
+              className="w-8 h-8 rounded-lg hover:bg-white text-slate-500 hover:text-emerald-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              {showSalaryPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200/80">
+            <p className="text-[11px] font-semibold text-slate-500">Isolated Portal URL</p>
+            <p className="text-xs sm:text-sm font-mono font-medium text-emerald-700 mt-1">
+              /salary-portal
             </p>
           </div>
         </div>
