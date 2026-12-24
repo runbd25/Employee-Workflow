@@ -459,6 +459,54 @@ export async function fetchEmployeesFromSupabase(): Promise<Employee[]> {
   throw new Error(formatSupabaseError(lastError, lastStatus, 'Failed to fetch employees from Supabase.'));
 }
 
+export const PUBLIC_OFFER_EMPLOYEE_COLUMNS =
+  'id, name, role, department, hired_date, salary, address';
+
+export type PublicOfferLetterEmployee = Pick<
+  Employee,
+  'id' | 'name' | 'role' | 'department' | 'hiredDate' | 'salary' | 'address'
+>;
+
+export async function fetchPublicOfferLetterEmployee(
+  employeeId: string,
+  config?: IntegrationConfig
+): Promise<PublicOfferLetterEmployee | null> {
+  const cleanId = (employeeId || '').trim();
+  if (!cleanId) return null;
+  const client = getSupabaseClient(config);
+  if (!client) return null;
+
+  const { data, error } = await client
+    .from('employees')
+    .select(PUBLIC_OFFER_EMPLOYEE_COLUMNS)
+    .eq('id', cleanId)
+    .maybeSingle();
+
+  if (error || !data) {
+    return null;
+  }
+
+  const row = data as {
+    id: string;
+    name: string;
+    role: string;
+    department: string;
+    hired_date: string;
+    salary: number | null;
+    address: string | null;
+  };
+
+  return {
+    id: row.id,
+    name: row.name,
+    role: row.role,
+    department: row.department,
+    hiredDate: row.hired_date,
+    salary: Number(row.salary) || 0,
+    address: row.address || '',
+  };
+}
+
 export async function insertEmployeeToSupabase(employee: Employee): Promise<Employee> {
   const client = getSupabaseClient();
   if (!client) {

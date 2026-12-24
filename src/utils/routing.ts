@@ -16,6 +16,8 @@ export const EMPLOYEE_APPLY_PORTAL_PATH = '/apply';
 export const LEGACY_EMPLOYEE_SELF_PORTAL_PATH = '/my-attendance';
 export const SALARY_RECEIPT_PATH = '/receipt';
 export const SHORT_SALARY_RECEIPT_PATH = '/r';
+export const OFFER_LETTER_PATH = '/offer';
+export const SHORT_OFFER_LETTER_PATH = '/o';
 
 export interface ParsedAppRoute {
   tab: AppTab;
@@ -293,6 +295,41 @@ export function parseSalaryReceiptPath(
   const paymentId = decodeSeg(segments[0]);
   if (!paymentId) return null;
   return { kind: 'payment', targetId: paymentId };
+}
+
+export function isOfferLetterPathname(rawPathname: string): boolean {
+  const normalized = normalizePathname(rawPathname).toLowerCase();
+  return (
+    normalized === OFFER_LETTER_PATH ||
+    normalized.startsWith(`${OFFER_LETTER_PATH}/`) ||
+    normalized === SHORT_OFFER_LETTER_PATH ||
+    normalized.startsWith(`${SHORT_OFFER_LETTER_PATH}/`)
+  );
+}
+
+export function parseOfferLetterPath(rawPathname: string): { employeeId: string } | null {
+  const normalized = normalizePathname(rawPathname);
+  const lower = normalized.toLowerCase();
+
+  let rest = '';
+  if (lower.startsWith(`${SHORT_OFFER_LETTER_PATH}/`)) {
+    rest = normalized.slice(SHORT_OFFER_LETTER_PATH.length + 1);
+  } else if (lower.startsWith(`${OFFER_LETTER_PATH}/`)) {
+    rest = normalized.slice(OFFER_LETTER_PATH.length + 1);
+  } else {
+    return null;
+  }
+
+  const firstSeg = rest.split('/').filter(Boolean)[0] || '';
+  if (!firstSeg) return null;
+
+  try {
+    const decoded = decodeURIComponent(firstSeg).trim();
+    return decoded ? { employeeId: decoded } : null;
+  } catch {
+    const trimmed = firstSeg.trim();
+    return trimmed ? { employeeId: trimmed } : null;
+  }
 }
 
 export function resolveCanonicalPathForRole(

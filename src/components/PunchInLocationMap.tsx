@@ -352,11 +352,22 @@ export const PunchInLocationMap: React.FC<PunchInLocationMapProps> = ({
               <p className="text-sm font-semibold text-slate-800">
                 {quotaExceeded
                   ? 'Map preview paused due to quota limit'
-                  : 'Google Maps key not configured'}
+                  : 'Google Maps key not found on this host'}
               </p>
-              <p className="text-xs text-slate-500 max-w-sm">
-                You can still review all punch-in coordinates and open each staff member&apos;s
-                location directly in Google Maps from the list beside this panel.
+              <p className="text-xs text-slate-500 max-w-sm leading-relaxed">
+                {quotaExceeded ? (
+                  'You can still review all punch-in coordinates and open each staff member’s location directly in Google Maps from the list beside this panel.'
+                ) : (
+                  <>
+                    Google Maps works in AI Studio preview, and for external hosts (like Vercel /{' '}
+                    <span className="font-mono text-slate-700">staff.runbd.org</span>), add{' '}
+                    <span className="font-mono font-semibold text-slate-700">
+                      VITE_GOOGLE_MAPS_API_KEY
+                    </span>{' '}
+                    to Environment Variables and redeploy. You can still open saved GPS links from
+                    the staff list.
+                  </>
+                )}
               </p>
             </div>
           )}

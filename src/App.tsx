@@ -118,11 +118,15 @@ import {
   isEmployeeApplyPortalPathname,
   isSalaryReceiptPathname,
   parseSalaryReceiptPath,
+  isOfferLetterPathname,
+  parseOfferLetterPath,
   parseEmployeeSelfSlug,
   resolveCanonicalPathForRole,
   getRouteTitle,
 } from './utils/routing';
 import { PublicSalaryReceiptRoute } from './components/PublicSalaryReceiptRoute';
+import { PublicOfferLetterRoute } from './components/PublicOfferLetterRoute';
+import { OfferLetterModal } from './components/OfferLetterModal';
 import { Loader2 } from 'lucide-react';
 
 function isValidAppTab(tab: string): tab is AppTab {
@@ -179,7 +183,8 @@ export default function App() {
     !initialParsedRoute.isLoginPath &&
       !isOperatorPortalPathname(initialPathname) &&
       !isEmployeeSelfPortalPathname(initialPathname) &&
-      !isSalaryReceiptPathname(initialPathname)
+      !isSalaryReceiptPathname(initialPathname) &&
+      !isOfferLetterPathname(initialPathname)
       ? { tab: initialParsedRoute.tab, employeeId: initialParsedRoute.employeeId }
       : null
   );
@@ -222,6 +227,7 @@ export default function App() {
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
   const [selectedEmployeeDetail, setSelectedEmployeeDetail] = useState<Employee | null>(null);
   const [isNotificationOpen, setIsNotificationOpen] = useState<boolean>(false);
+  const [offerLetterEmployee, setOfferLetterEmployee] = useState<Employee | null>(null);
 
   // Toasts
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -307,9 +313,13 @@ export default function App() {
     }
   }, [showToast]);
 
-  // Initial load (skip loading private HR tables on public digital receipt links)
+  // Initial load (skip loading private HR tables on public digital receipt / offer letter links)
   useEffect(() => {
-    if (typeof window !== 'undefined' && isSalaryReceiptPathname(window.location.pathname)) {
+    if (
+      typeof window !== 'undefined' &&
+      (isSalaryReceiptPathname(window.location.pathname) ||
+        isOfferLetterPathname(window.location.pathname))
+    ) {
       setCompanySettings(getCompanySettings());
       return;
     }
@@ -463,7 +473,10 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    if (isSalaryReceiptPathname(window.location.pathname)) {
+    if (
+      isSalaryReceiptPathname(window.location.pathname) ||
+      isOfferLetterPathname(window.location.pathname)
+    ) {
       return;
     }
 
@@ -513,7 +526,10 @@ export default function App() {
     }
 
     const handlePopState = () => {
-      if (isSalaryReceiptPathname(window.location.pathname)) {
+      if (
+        isSalaryReceiptPathname(window.location.pathname) ||
+        isOfferLetterPathname(window.location.pathname)
+      ) {
         return;
       }
 
@@ -576,6 +592,11 @@ export default function App() {
           parsedReceipt?.kind === 'statement'
             ? `Salary Statement · ${brand}`
             : `Salary Payment Receipt · ${brand}`;
+        return;
+      }
+      if (typeof window !== 'undefined' && isOfferLetterPathname(window.location.pathname)) {
+        const brand = companySettings.companyName.trim() || 'RunBD';
+        document.title = `Offer Letter · ${brand}`;
         return;
       }
       document.title = getRouteTitle(
@@ -1274,6 +1295,26 @@ export default function App() {
     );
   }
 
+  // Public Bangla Offer / Joining Letter Route (no login required — opens directly from WhatsApp)
+  if (typeof window !== 'undefined' && isOfferLetterPathname(window.location.pathname)) {
+    const parsedOffer = parseOfferLetterPath(window.location.pathname);
+
+    return (
+      <>
+        <PublicOfferLetterRoute
+          parsedOffer={parsedOffer}
+          search={window.location.search}
+          offerUrl={window.location.href}
+          companyName={companySettings.companyName}
+          integrationConfig={integrationConfig}
+          employees={employees}
+          onNotify={showToast}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
   // Prevent flashing a previous session or login page while resolving a direct check-in link
   if (pendingSelfLinkRef.current && !isEmployeesReady) {
     return (
@@ -1426,7 +1467,12 @@ export default function App() {
     buildTodayNotifications(employees, attendanceRecords, companySettings).length;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex font-sans text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-700 print:block print:bg-white print:min-h-0">
+    <>
+    <div
+      className={`min-h-screen bg-[#F8FAFC] flex font-sans text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-700 print:block print:bg-white print:min-h-0 ${
+        offerLetterEmployee ? 'print:hidden' : ''
+      }`}
+    >
       {/* Left Sidebar Navigation & Mobile Drawer */}
       <Sidebar
         activeTab={activeTab}
@@ -1671,6 +1717,7 @@ export default function App() {
                 setIsDetailModalOpen(true);
               }}
               onOpenEmployeeSheet={handleOpenEmployeeSheet}
+              onOpenOfferLetter={(emp) => setOfferLetterEmployee(emp)}
               onDeleteEmployee={handleDeleteEmployee}
               onExportCsv={handleExportCsv}
             />
@@ -1734,6 +1781,7 @@ export default function App() {
         publicPortalUrl={companySettings.publicPortalUrl}
         onOpenEmployeeSheet={handleOpenEmployeeSheet}
         onOpenSalaryLedger={handleOpenSalaryLedger}
+        onOpenOfferLetter={(emp) => setOfferLetterEmployee(emp)}
         showToast={showToast}
       />
 
@@ -1747,5 +1795,13 @@ export default function App() {
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
+
+    <OfferLetterModal
+      employee={offerLetterEmployee}
+      publicPortalUrl={companySettings.publicPortalUrl}
+      onClose={() => setOfferLetterEmployee(null)}
+      showToast={showToast}
+    />
+    </>
   );
 }

@@ -11,6 +11,8 @@ import {
   isEmployeeSelfPortalPathname,
   isSalaryReceiptPathname,
   parseSalaryReceiptPath,
+  isOfferLetterPathname,
+  parseOfferLetterPath,
   parseEmployeeSelfSlug,
   resolveCanonicalPathForRole,
 } from './routing.ts';
@@ -265,4 +267,16 @@ test('salary receipt public route helpers parse short /r/ and legacy /receipt/ l
   assert.equal(parseSalaryReceiptPath('/r/s'), null);
   assert.equal(parseSalaryReceiptPath('/receipt'), null);
   assert.equal(parseSalaryReceiptPath('/receipt/statement'), null);
+});
+
+test('offer letter public route helpers parse short /o/ and /offer/ links cleanly', () => {
+  assert.equal(isOfferLetterPathname('/o/emp-101'), true);
+  assert.equal(isOfferLetterPathname('/offer/emp-101'), true);
+  assert.equal(isOfferLetterPathname('/o/'), true);
+  assert.equal(isOfferLetterPathname('/employee-list'), false);
+
+  assert.deepEqual(parseOfferLetterPath('/o/emp-101'), { employeeId: 'emp-101' });
+  assert.deepEqual(parseOfferLetterPath('/offer/emp%20102'), { employeeId: 'emp 102' });
+  assert.equal(parseOfferLetterPath('/o'), null);
+  assert.equal(parseOfferLetterPath('/offer'), null);
 });

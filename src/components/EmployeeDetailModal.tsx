@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Employee, AttendanceRecord } from '../types';
-import { X, Mail, Phone, Calendar, Briefcase, MapPin, User, IdCard, FileSpreadsheet, KeyRound, Copy, Check, Wallet } from 'lucide-react';
+import { X, Mail, Phone, Calendar, Briefcase, MapPin, User, IdCard, FileSpreadsheet, KeyRound, Copy, Check, Wallet, ScrollText } from 'lucide-react';
 import { formatBDT } from '../utils/attendanceUtils';
 import { getEmployeePreferredMethod, getPaymentMethodMeta } from '../utils/salaryUtils';
 import { computeEmployeeAccessCode, buildEmployeeCheckInUrl } from '../services/auth';
@@ -14,6 +14,7 @@ interface EmployeeDetailModalProps {
   publicPortalUrl?: string;
   onOpenEmployeeSheet?: (emp: Employee) => void;
   onOpenSalaryLedger?: (emp: Employee) => void;
+  onOpenOfferLetter?: (emp: Employee) => void;
   showToast?: (message: string, type?: 'success' | 'error') => void;
 }
 
@@ -25,6 +26,7 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
   publicPortalUrl,
   onOpenEmployeeSheet,
   onOpenSalaryLedger,
+  onOpenOfferLetter,
   showToast,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
@@ -251,6 +253,19 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
           </div>
 
           <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
+            {onOpenOfferLetter && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenOfferLetter(employee);
+                }}
+                className="bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 px-4 py-2 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ScrollText className="w-3.5 h-3.5" />
+                <span>Joining Letter</span>
+              </button>
+            )}
             {onOpenSalaryLedger && (
               <button
                 type="button"
