@@ -74,6 +74,20 @@ import {
   deleteSalaryPayment,
 } from './services/salary';
 import {
+  WorkspaceTableStatus,
+  clearWorkspaceSyncMissingCache,
+  deleteDepartmentFromSupabase,
+  fetchCompanySettingsFromSupabase,
+  fetchDepartmentsFromSupabase,
+  fetchOfferLettersFromSupabase,
+  probeWorkspaceTableStatuses,
+  syncAllDepartmentsToSupabase,
+  syncAllLocalOfferLettersToSupabase,
+  upsertCompanySettingsToSupabase,
+  upsertDepartmentToSupabase,
+} from './services/workspaceSync';
+import { getLocalDateString } from './utils/dateUtils';
+import {
   buildLeaveAttendanceRecordsFromApplication,
   computeApplicationCounts,
 } from './utils/applicationUtils';
@@ -214,6 +228,8 @@ export default function App() {
   const [salaryPayments, setSalaryPayments] = useState<SalaryPayment[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [companySettings, setCompanySettings] = useState<CompanySettings>(INITIAL_SETTINGS);
+  const [tableStatuses, setTableStatuses] = useState<WorkspaceTableStatus | null>(null);
+  const [isSyncingWorkspace, setIsSyncingWorkspace] = useState<boolean>(false);
   const [selectedSheetEmployeeId, setSelectedSheetEmployeeId] = useState<string | null>(
     () => (initialParsedRoute.tab === 'employee-sheets' ? (initialParsedRoute.employeeId ?? null) : null)
   );
@@ -262,11 +278,15 @@ export default function App() {
     if (isSupabaseConfigured(config)) {
       setIsLoadingData(true);
       try {
-        const [empResult, attResult, appResult] = await Promise.allSettled([
-          fetchEmployeesFromSupabase(),
-          fetchAttendanceFromSupabase(),
-          fetchApplications(config),
-        ]);
+        const [empResult, attResult, appResult, deptResult, settingsResult, statusResult] =
+          await Promise.allSettled([
+            fetchEmployeesFromSupabase(),
+            fetchAttendanceFromSupabase(),
+            fetchApplications(config),
+            fetchDepartmentsFromSupabase(config),
+            fetchCompanySettingsFromSupabase(config),
+            probeWorkspaceTableStatuses(config),
+          ]);
 
         if (empResult.status === 'fulfilled') {
           setEmployees(empResult.value);
@@ -300,6 +320,24 @@ export default function App() {
           setApplicationsSource('local');
         }
 
+        if (deptResult.status === 'fulfilled') {
+          setDepartments(deptResult.value.departments);
+        } else {
+          setDepartments(getDepartments());
+        }
+
+        if (settingsResult.status === 'fulfilled') {
+          setCompanySettings(settingsResult.value.settings);
+        } else {
+          setCompanySettings(getCompanySettings());
+        }
+
+        if (statusResult.status === 'fulfilled') {
+          setTableStatuses(statusResult.value);
+          if (statusResult.value.offerLetters) {
+            void fetchOfferLettersFromSupabase(config).catch(() => {});
+          }
+        }
       } finally {
         setIsLoadingData(false);
         setIsEmployeesReady(true);
@@ -309,6 +347,7 @@ export default function App() {
       setAttendanceRecords(getAttendanceRecords());
       setApplications(getLocalApplications());
       setApplicationsSource('local');
+      setTableStatuses(null);
       setIsEmployeesReady(true);
     }
   }, [showToast]);
@@ -407,7 +446,7 @@ export default function App() {
     return () => window.removeEventListener('storage', handleStorageChange);
   }, [integrationConfig, sessionRole]);
 
-  // Real-time Supabase subscriptions for employees and attendance
+  // Real-time Supabase subscriptions for all workforce tables
   useEffect(() => {
     const client = getSupabaseClient(integrationConfig);
     if (!client) return;
@@ -420,12 +459,37 @@ export default function App() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, () => {
         void fetchAttendanceFromSupabase().then(setAttendanceRecords).catch(() => {});
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () => {
+        void fetchDepartmentsFromSupabase(integrationConfig)
+          .then((res) => setDepartments(res.departments))
+          .catch(() => {});
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'company_settings' }, () => {
+        void fetchCompanySettingsFromSupabase(integrationConfig)
+          .then((res) => setCompanySettings(res.settings))
+          .catch(() => {});
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'applications' }, () => {
+        void fetchApplications(integrationConfig)
+          .then((res) => {
+            setApplications(res.applications);
+            setApplicationsSource(res.source);
+          })
+          .catch(() => {});
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'salary_payments' }, () => {
+        if (sessionRole === 'admin' || sessionRole === 'attendance_operator') {
+          void fetchSalaryPayments(integrationConfig)
+            .then((res) => setSalaryPayments(res.payments))
+            .catch(() => {});
+        }
+      })
       .subscribe();
 
     return () => {
       void client.removeChannel(channel);
     };
-  }, [integrationConfig]);
+  }, [integrationConfig, sessionRole]);
 
   const navigateToTab = useCallback(
     (
@@ -751,7 +815,7 @@ export default function App() {
   };
 
   const handleSaveAttendance = async (dateRecords: AttendanceRecord[], selectedDate: string) => {
-    const todayStr = getDateString(0);
+    const todayStr = getDateString(0, companySettings.timezone);
     const recordsToSave =
       sessionRole === 'attendance_operator'
         ? filterOperatorSubmittableRecords(dateRecords, attendanceRecords, todayStr)
@@ -814,7 +878,7 @@ export default function App() {
   };
 
   const handleSaveSingleAttendance = async (record: AttendanceRecord, actionMessage?: string) => {
-    const todayStr = getDateString(0);
+    const todayStr = getDateString(0, companySettings.timezone);
     let recordToSave: AttendanceRecord | null = record;
 
     if (sessionRole === 'attendance_operator') {
@@ -1251,6 +1315,155 @@ export default function App() {
     }
   };
 
+  const handleSaveCompanySettings = async (
+    nextSettings: CompanySettings,
+    options?: { silent?: boolean }
+  ) => {
+    setCompanySettings(nextSettings);
+    saveCompanySettings(nextSettings);
+    if (!isSupabaseConfigured(integrationConfig)) {
+      if (!options?.silent) showToast('Company settings updated locally.', 'success');
+      return;
+    }
+    try {
+      const res = await upsertCompanySettingsToSupabase(nextSettings, integrationConfig);
+      if (!options?.silent) {
+        if (res.source === 'supabase') {
+          showToast('Company settings saved & synced to Supabase!', 'success');
+        } else if (res.missingTable) {
+          showToast('Saved locally. Run the SQL setup in Settings to sync across devices.', 'success');
+        } else {
+          showToast('Company settings updated!', 'success');
+        }
+      }
+    } catch (err) {
+      if (!options?.silent) {
+        showToast(
+          err instanceof Error ? err.message : 'Saved locally, but Supabase sync failed.',
+          'error'
+        );
+      }
+    }
+  };
+
+  const handleAddDepartment = async (newDept: Department) => {
+    const updated = [...departments, newDept];
+    setDepartments(updated);
+    saveDepartments(updated);
+    if (!isSupabaseConfigured(integrationConfig)) {
+      showToast('Department added locally.', 'success');
+      return;
+    }
+    try {
+      const res = await upsertDepartmentToSupabase(newDept, integrationConfig);
+      if (res.source === 'supabase') {
+        showToast(`Department "${newDept.name}" synced to Supabase!`, 'success');
+      } else if (res.missingTable) {
+        showToast('Added locally. Run the SQL setup in Settings to sync across devices.', 'success');
+      } else {
+        showToast('Department added!', 'success');
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Added locally, but Supabase sync failed.',
+        'error'
+      );
+    }
+  };
+
+  const handleUpdateDepartment = async (updatedDept: Department) => {
+    const updated = departments.map((d) => (d.id === updatedDept.id ? updatedDept : d));
+    setDepartments(updated);
+    saveDepartments(updated);
+    if (!isSupabaseConfigured(integrationConfig)) {
+      showToast('Department updated locally.', 'success');
+      return;
+    }
+    try {
+      const res = await upsertDepartmentToSupabase(updatedDept, integrationConfig);
+      if (res.source === 'supabase') {
+        showToast(`Department "${updatedDept.name}" updated & synced!`, 'success');
+      } else if (res.missingTable) {
+        showToast('Updated locally. Run the SQL setup in Settings to sync across devices.', 'success');
+      } else {
+        showToast('Department updated!', 'success');
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Updated locally, but Supabase sync failed.',
+        'error'
+      );
+    }
+  };
+
+  const handleDeleteDepartment = async (deptId: string) => {
+    const updated = departments.filter((d) => d.id !== deptId);
+    setDepartments(updated);
+    saveDepartments(updated);
+    if (!isSupabaseConfigured(integrationConfig)) {
+      showToast('Department removed locally.', 'success');
+      return;
+    }
+    try {
+      const res = await deleteDepartmentFromSupabase(deptId, integrationConfig);
+      if (res.source === 'supabase') {
+        showToast('Department removed & synced to Supabase!', 'success');
+      } else if (res.missingTable) {
+        showToast('Removed locally. Run the SQL setup in Settings to sync across devices.', 'success');
+      } else {
+        showToast('Department removed!', 'success');
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Removed locally, but Supabase sync failed.',
+        'error'
+      );
+    }
+  };
+
+  const handleSyncWorkspaceToSupabase = async () => {
+    if (!isSupabaseConfigured(integrationConfig)) {
+      showToast('Configure Supabase credentials first.', 'error');
+      return;
+    }
+    setIsSyncingWorkspace(true);
+    try {
+      clearWorkspaceSyncMissingCache();
+      const [deptRes, settingsRes, offerRes] = await Promise.all([
+        syncAllDepartmentsToSupabase(departments, integrationConfig),
+        upsertCompanySettingsToSupabase(companySettings, integrationConfig),
+        syncAllLocalOfferLettersToSupabase(integrationConfig),
+      ]);
+      const statuses = await probeWorkspaceTableStatuses(integrationConfig);
+      setTableStatuses(statuses);
+
+      const missing: string[] = [];
+      if (deptRes.missingTable || !statuses.departments) missing.push('departments');
+      if (settingsRes.missingTable || !statuses.companySettings) missing.push('company_settings');
+      if (offerRes.missingTable || !statuses.offerLetters) missing.push('offer_letters');
+      if (!statuses.applications) missing.push('applications');
+
+      if (missing.length > 0) {
+        showToast(
+          `Run the SQL setup in Settings to create: ${missing.join(', ')}.`,
+          'error'
+        );
+      } else {
+        showToast(
+          `Synced ${deptRes.count} department(s), company settings, and ${offerRes.count} offer letter(s) to Supabase!`,
+          'success'
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to sync local data to Supabase.',
+        'error'
+      );
+    } finally {
+      setIsSyncingWorkspace(false);
+    }
+  };
+
   const handleClearWorkspaceData = () => {
     resetSampleDatabase();
     setEmployees(getEmployees());
@@ -1266,7 +1479,7 @@ export default function App() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `runbd_employees_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `runbd_employees_${getLocalDateString(0, companySettings.timezone)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1341,7 +1554,7 @@ export default function App() {
     );
   }
 
-  const todayStr = getDateString(0);
+  const todayStr = getDateString(0, companySettings.timezone);
 
   if (sessionRole === 'attendance_operator') {
     const operatorEmployees = sanitizeEmployeesForOperator(employees);
@@ -1620,8 +1833,7 @@ export default function App() {
               onSyncToGoogleSheets={handleManualGoogleSheetsSync}
               onUpdatePublicPortalUrl={(publicPortalUrl) => {
                 const updatedSettings = { ...companySettings, publicPortalUrl };
-                setCompanySettings(updatedSettings);
-                saveCompanySettings(updatedSettings);
+                void handleSaveCompanySettings(updatedSettings, { silent: true });
               }}
               sheetsSyncedLedger={sheetsSyncedLedger}
               isSaving={isSavingAttendance}
@@ -1648,8 +1860,7 @@ export default function App() {
               onDeleteApplication={handleDeleteApplication}
               onUpdatePublicPortalUrl={(publicPortalUrl) => {
                 const updatedSettings = { ...companySettings, publicPortalUrl };
-                setCompanySettings(updatedSettings);
-                saveCompanySettings(updatedSettings);
+                void handleSaveCompanySettings(updatedSettings, { silent: true });
               }}
               showToast={showToast}
             />
@@ -1735,15 +1946,18 @@ export default function App() {
           {activeTab === 'settings' && (
             <SettingsView
               settings={companySettings}
-              onSaveSettings={(s) => {
-                setCompanySettings(s);
-                saveCompanySettings(s);
-              }}
+              onSaveSettings={handleSaveCompanySettings}
               departments={departments}
               onSaveDepartments={(d) => {
                 setDepartments(d);
                 saveDepartments(d);
               }}
+              onAddDepartment={handleAddDepartment}
+              onUpdateDepartment={handleUpdateDepartment}
+              onDeleteDepartment={handleDeleteDepartment}
+              onSyncWorkspaceToSupabase={handleSyncWorkspaceToSupabase}
+              tableStatuses={tableStatuses}
+              isSyncingWorkspace={isSyncingWorkspace}
               onResetData={handleClearWorkspaceData}
               adminAccount={adminAccount}
               onLogout={handleLogout}
@@ -1751,6 +1965,7 @@ export default function App() {
               onIntegrationsUpdated={(updatedConfig) => {
                 setIntegrationConfig(updatedConfig);
                 setIsGoogleSheetsSynced(Boolean(updatedConfig.lastGoogleSheetsSyncAt));
+                clearWorkspaceSyncMissingCache();
               }}
               showToast={showToast}
             />

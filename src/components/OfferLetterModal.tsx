@@ -31,6 +31,7 @@ import {
   saveOfferOverrides,
   toBanglaDigits,
 } from '../utils/offerLetterUtils';
+import { upsertOfferLetterToSupabase } from '../services/workspaceSync';
 import { OfferCompanyRecordMeta, OfferLetterDocument } from './OfferLetterDocument';
 
 interface OfferLetterModalProps {
@@ -135,10 +136,14 @@ export const OfferLetterModal: React.FC<OfferLetterModalProps> = ({
     customTermsDraft,
   ]);
 
-  // Persist admin customizations per employee locally (no DB migration required)
+  // Persist admin customizations per employee locally and debounced to Supabase
   useEffect(() => {
     if (!employee) return;
     saveOfferOverrides(employee.id, parsedOverrides);
+    const timer = window.setTimeout(() => {
+      void upsertOfferLetterToSupabase(employee.id, parsedOverrides).catch(() => {});
+    }, 700);
+    return () => window.clearTimeout(timer);
   }, [employee, parsedOverrides]);
 
   const offer = useMemo(() => {

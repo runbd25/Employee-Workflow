@@ -58,6 +58,11 @@ import {
   buildSharedCheckInPortalUrl,
   normalizePublicPortalOrigin,
 } from '../services/auth';
+import {
+  getLocalClockDisplay,
+  getLocalDateString,
+  getLocalTimeString24,
+} from '../utils/dateUtils';
 
 interface AttendanceViewProps {
   employees: Employee[];
@@ -89,9 +94,8 @@ type ConfirmModalState =
   | { type: 'reset_row'; employeeId: string; employeeName: string }
   | null;
 
-function getCurrentTime24(): string {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+function getCurrentTime24(timezone?: string): string {
+  return getLocalTimeString24(timezone);
 }
 
 function formatPrintTimestamp(date: Date): string {
@@ -125,8 +129,14 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   showToast,
   adminName = 'Administrator',
 }) => {
-  const todayStr = new Date().toISOString().split('T')[0];
-  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const [todayStr, setTodayStr] = useState<string>(() =>
+    getLocalDateString(0, companySettings.timezone)
+  );
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    getLocalDateString(0, companySettings.timezone)
+  );
+  const todayStrRef = useRef<string>(todayStr);
+  todayStrRef.current = todayStr;
   const [filterDept, setFilterDept] = useState<string>('All');
   const [filterStatus, setFilterStatus] = useState<AttendanceFilterStatus>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -168,18 +178,26 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const { workStartTime, workEndTime, lateGraceMinutes = 0 } = companySettings;
   const defaultMetrics = calculateShiftMetrics(workStartTime, workEndTime, workStartTime, workEndTime);
 
-  const [currentTime, setCurrentTime] = useState<string>(
-    new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const [currentTime, setCurrentTime] = useState<string>(() =>
+    getLocalClockDisplay(companySettings.timezone)
   );
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(
-        new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      );
-    }, 1000);
+    const syncClockAndDate = () => {
+      setCurrentTime(getLocalClockDisplay(companySettings.timezone));
+      const nextToday = getLocalDateString(0, companySettings.timezone);
+      if (nextToday !== todayStrRef.current) {
+        const previousToday = todayStrRef.current;
+        todayStrRef.current = nextToday;
+        setTodayStr(nextToday);
+        setSelectedDate((prev) => (prev === previousToday ? nextToday : prev));
+      }
+    };
+
+    syncClockAndDate();
+    const timer = setInterval(syncClockAndDate, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [companySettings.timezone]);
 
   const [dailyMap, setDailyMap] = useState<Record<string, Partial<AttendanceRecord>>>({});
   const dirtyIdsRef = useRef<Set<string>>(new Set());
@@ -384,7 +402,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   };
 
   const handleCheckInNow = (employeeId: string) => {
-    const nowTime = getCurrentTime24();
+    const nowTime = getCurrentTime24(companySettings.timezone);
     const autoStatus = evaluateCheckInStatus(nowTime, workStartTime, lateGraceMinutes);
     const current = dailyMap[employeeId] || {};
     const empName = employees.find((e) => e.id === employeeId)?.name || 'Employee';
@@ -426,7 +444,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   };
 
   const handleCheckOutNow = (employeeId: string) => {
-    const nowTime = getCurrentTime24();
+    const nowTime = getCurrentTime24(companySettings.timezone);
     const current = dailyMap[employeeId] || {};
     const checkIn = current.checkInTime || workStartTime;
     const metrics = calculateShiftMetrics(checkIn, nowTime, workStartTime, workEndTime);
@@ -561,7 +579,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       workStartTime,
       workEndTime,
       lateGraceMinutes,
-      nowTime: getCurrentTime24(),
+      nowTime: getCurrentTime24(companySettings.timezone),
     });
 
     if (affectedRecords.length === 0) {

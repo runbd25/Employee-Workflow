@@ -65,6 +65,7 @@ import {
   getLeaveSubtypeLabel,
 } from '../utils/applicationUtils';
 import { normalizePublicPortalOrigin } from '../services/auth';
+import { getLocalClockDisplay, getLocalTimeString24 } from '../utils/dateUtils';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { ApplicationDetailModal } from './ApplicationDetailModal';
 import { SalaryView } from './SalaryView';
@@ -111,9 +112,8 @@ interface OperatorAttendancePortalProps {
 
 type ConfirmModalState = { type: 'mark_unmarked_absent'; count: number } | null;
 
-function getCurrentTime24(): string {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+function getCurrentTime24(timezone?: string): string {
+  return getLocalTimeString24(timezone);
 }
 
 function formatImageTimestamp(date: Date): string {
@@ -213,25 +213,17 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
   );
 
   const [currentTime, setCurrentTime] = useState<string>(() =>
-    new Date().toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    })
+    getLocalClockDisplay(companySettings.timezone)
   );
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(
-        new Date().toLocaleTimeString('en-US', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        })
-      );
-    }, 1000);
+    const syncClock = () => {
+      setCurrentTime(getLocalClockDisplay(companySettings.timezone));
+    };
+    syncClock();
+    const timer = setInterval(syncClock, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [companySettings.timezone]);
 
   const [dailyMap, setDailyMap] = useState<Record<string, Partial<AttendanceRecord>>>({});
   const dirtyIdsRef = useRef<Set<string>>(new Set());
@@ -429,7 +421,7 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
 
   const handleCheckInNow = (employeeId: string) => {
     if (savedEmployeeIds.has(employeeId)) return;
-    const nowTime = getCurrentTime24();
+    const nowTime = getCurrentTime24(companySettings.timezone);
     const autoStatus = evaluateCheckInStatus(nowTime, workStartTime, lateGraceMinutes);
     const current = dailyMap[employeeId] || {};
     const empName = employees.find((e) => e.id === employeeId)?.name || 'Employee';
@@ -464,7 +456,7 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
     // Only allow one-way check-out completion when checkOutTime is still missing
     if (current.checkOutTime && current.checkOutTime.trim()) return;
 
-    const nowTime = getCurrentTime24();
+    const nowTime = getCurrentTime24(companySettings.timezone);
     const checkIn = current.checkInTime || workStartTime;
     const metrics = calculateShiftMetrics(checkIn, nowTime, workStartTime, workEndTime);
     const updatedStatus =
@@ -573,7 +565,7 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
       workStartTime,
       workEndTime,
       lateGraceMinutes,
-      nowTime: getCurrentTime24(),
+      nowTime: getCurrentTime24(companySettings.timezone),
     });
 
     if (affectedRecords.length === 0) {
@@ -586,9 +578,7 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
     setDailyMap(nextMap);
     setSelectedIds([]);
     await onSubmitAttendance(affectedRecords, todayDate);
-    setLastSubmittedAt(
-      new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-    );
+    setLastSubmittedAt(getLocalClockDisplay(companySettings.timezone));
   };
 
   const handleConfirmModalAction = async () => {
@@ -614,9 +604,7 @@ export const OperatorAttendancePortal: React.FC<OperatorAttendancePortalProps> =
     const savedIds = unsavedRecordsToSubmit.map((rec) => rec.employeeId);
     clearDirty(savedIds);
     await onSubmitAttendance(unsavedRecordsToSubmit, todayDate);
-    setLastSubmittedAt(
-      new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-    );
+    setLastSubmittedAt(getLocalClockDisplay(companySettings.timezone));
   };
 
   const reportSummary = buildDailyReportData(

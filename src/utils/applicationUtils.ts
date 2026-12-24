@@ -7,6 +7,7 @@ import {
   EmployeeApplication,
   LeaveSubtype,
 } from '../types';
+import { getLocalDateString } from './dateUtils';
 
 export const APPLICATION_TYPE_OPTIONS: Array<{
   value: ApplicationType;
@@ -164,7 +165,7 @@ export function generateApplicationReferenceNo(
   existingCount: number = 0,
   dateStr?: string
 ): string {
-  const compactDate = (dateStr || new Date().toISOString().slice(0, 10)).replace(/-/g, '').slice(2);
+  const compactDate = (dateStr || getLocalDateString(0)).replace(/-/g, '').slice(2);
   const seq = String(Math.max(1, existingCount + 1)).padStart(3, '0');
   const tail = String(Math.floor(10 + Math.random() * 89));
   return `APP-${compactDate}-${seq}${tail}`;

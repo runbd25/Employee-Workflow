@@ -4,6 +4,7 @@ import { X, User, Mail, Phone, Calendar, MapPin, Upload, Link2, Trash2, Loader2,
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { compressImageFileToDataUrl } from '../utils/imageUtils';
 import { PAYMENT_METHODS } from '../utils/salaryUtils';
+import { getLocalDateString } from '../utils/dateUtils';
 
 interface EmployeeModalProps {
   isOpen: boolean;
@@ -34,7 +35,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
     department: departments[0]?.name || 'Engineering',
     email: '',
     phone: '',
-    hiredDate: new Date().toISOString().split('T')[0],
+    hiredDate: getLocalDateString(0),
     salary: 25000,
     address: '',
     status: 'Active',
@@ -72,7 +73,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
         department: departments[0]?.name || 'Engineering',
         email: '',
         phone: '',
-        hiredDate: new Date().toISOString().split('T')[0],
+        hiredDate: getLocalDateString(0),
         salary: 25000,
         address: '',
         status: 'Active',
@@ -130,7 +131,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
       department: formData.department || departments[0]?.name || 'Engineering',
       email: formData.email.trim(),
       phone: (formData.phone || '').trim() || '+880 1700-000000',
-      hiredDate: formData.hiredDate || new Date().toISOString().split('T')[0],
+      hiredDate: formData.hiredDate || getLocalDateString(0),
       salary: Number(formData.salary) || 0,
       address: (formData.address || '').trim() || 'Dhaka, Bangladesh',
       status: (formData.status as EmploymentStatus) || 'Active',
@@ -363,6 +364,10 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                 {departments.map((d) => (
                   <option key={d.id} value={d.name}>{d.name}</option>
                 ))}
+                {formData.department &&
+                  !departments.some((d) => d.name === formData.department) && (
+                    <option value={formData.department}>{formData.department}</option>
+                  )}
               </select>
             </div>
 

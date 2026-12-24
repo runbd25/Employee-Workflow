@@ -31,8 +31,37 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       ? Math.round((totalPresentOrLate / attendanceRecords.length) * 100)
       : 0;
 
-  const deptStats = departments.map((dept) => {
-    const deptEmployees = employees.filter((e) => e.department === dept.name);
+  const configuredNames = new Set(
+    departments.map((d) => d.name.trim().toLowerCase()).filter(Boolean)
+  );
+  const autoDepartments: Array<Department & { isFromEmployees?: boolean }> = [];
+  const seenAuto = new Set<string>();
+  employees.forEach((emp) => {
+    const rawName = (emp.department || '').trim();
+    if (!rawName) return;
+    const key = rawName.toLowerCase();
+    if (!configuredNames.has(key) && !seenAuto.has(key)) {
+      seenAuto.add(key);
+      autoDepartments.push({
+        id: `auto-${key.replace(/[^a-z0-9]+/g, '-')}`,
+        name: rawName,
+        description: 'Auto-listed from staff directory',
+        head: 'Unassigned',
+        isFromEmployees: true,
+      });
+    }
+  });
+
+  const effectiveDepartments: Array<Department & { isFromEmployees?: boolean }> = [
+    ...departments,
+    ...autoDepartments,
+  ];
+
+  const deptStats = effectiveDepartments.map((dept) => {
+    const deptKey = dept.name.trim().toLowerCase();
+    const deptEmployees = employees.filter(
+      (e) => (e.department || '').trim().toLowerCase() === deptKey
+    );
     const activeCount = deptEmployees.filter((e) => e.status === 'Active').length;
     const payroll = deptEmployees.reduce((acc, e) => acc + e.salary, 0);
 

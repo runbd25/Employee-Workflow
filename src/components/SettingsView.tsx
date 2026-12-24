@@ -23,6 +23,9 @@ import {
   LogOut,
   UserCheck,
   MessageCircle,
+  Pencil,
+  Check,
+  X,
 } from 'lucide-react';
 import {
   FIXED_OPERATOR_USERNAME,
@@ -43,16 +46,28 @@ import {
   isSupabaseConfigured,
   isGoogleSheetsConfigured,
 } from '../services/integrations';
-import { testSupabaseConnection, SUPABASE_SCHEMA_SQL } from '../services/supabaseClient';
+import {
+  testSupabaseConnection,
+  SUPABASE_SCHEMA_SQL,
+  EMPLOYEE_PAYOUT_COLUMNS_SQL,
+  ATTENDANCE_LOCATION_COLUMNS_SQL,
+} from '../services/supabaseClient';
 import { APPLICATIONS_TABLE_SQL } from '../services/applications';
 import { SALARY_PAYMENTS_TABLE_SQL } from '../services/salary';
+import { WORKSPACE_SYNC_SQL, WorkspaceTableStatus } from '../services/workspaceSync';
 import { GOOGLE_APPS_SCRIPT_SNIPPET } from '../services/googleSheets';
 
 interface SettingsViewProps {
   settings: CompanySettings;
-  onSaveSettings: (settings: CompanySettings) => void;
+  onSaveSettings: (settings: CompanySettings) => Promise<void> | void;
   departments: Department[];
   onSaveDepartments: (departments: Department[]) => void;
+  onAddDepartment?: (dept: Department) => Promise<void> | void;
+  onUpdateDepartment?: (dept: Department) => Promise<void> | void;
+  onDeleteDepartment?: (deptId: string) => Promise<void> | void;
+  onSyncWorkspaceToSupabase?: () => Promise<void> | void;
+  tableStatuses?: WorkspaceTableStatus | null;
+  isSyncingWorkspace?: boolean;
   onResetData: () => void;
   adminAccount: AdminAccount;
   onLogout: () => void;
@@ -66,6 +81,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSaveSettings,
   departments,
   onSaveDepartments,
+  onAddDepartment,
+  onUpdateDepartment,
+  onDeleteDepartment,
+  onSyncWorkspaceToSupabase,
+  tableStatuses = null,
+  isSyncingWorkspace = false,
   onResetData,
   adminAccount,
   onLogout,
@@ -78,6 +99,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [newDeptName, setNewDeptName] = useState<string>('');
   const [newDeptDesc, setNewDeptDesc] = useState<string>('');
   const [newDeptHead, setNewDeptHead] = useState<string>('');
+  const [editingDeptId, setEditingDeptId] = useState<string | null>(null);
+  const [editDeptName, setEditDeptName] = useState<string>('');
+  const [editDeptHead, setEditDeptHead] = useState<string>('');
+  const [editDeptDesc, setEditDeptDesc] = useState<string>('');
 
   // Integration state
   const [supabaseUrl, setSupabaseUrl] = useState<string>(integrationConfig.supabaseUrl);
@@ -115,7 +140,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     formData.workEndTime
   );
 
-  const handleSaveCompany = (e: React.FormEvent) => {
+  const handleSaveCompany = async (e: React.FormEvent) => {
     e.preventDefault();
     const normalizedPortalUrl = normalizePublicPortalOrigin(formData.publicPortalUrl);
     const nextSettings: CompanySettings = {
@@ -126,11 +151,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       lateGraceMinutes: Math.max(0, Number(formData.lateGraceMinutes) || 0),
     };
     setFormData(nextSettings);
-    onSaveSettings(nextSettings);
-    showToast('Company settings updated successfully!', 'success');
+    await onSaveSettings(nextSettings);
   };
 
-  const handleAddDept = (e: React.FormEvent) => {
+  const handleAddDept = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDeptName.trim()) return;
 
@@ -143,18 +167,66 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
     const updated = [...depts, newDept];
     setDepts(updated);
-    onSaveDepartments(updated);
     setNewDeptName('');
     setNewDeptDesc('');
     setNewDeptHead('');
-    showToast('Department added successfully!', 'success');
+    if (onAddDepartment) {
+      await onAddDepartment(newDept);
+    } else {
+      onSaveDepartments(updated);
+      showToast('Department added successfully!', 'success');
+    }
   };
 
-  const handleDeleteDept = (id: string) => {
+  const handleStartEditDept = (dept: Department) => {
+    setEditingDeptId(dept.id);
+    setEditDeptName(dept.name);
+    setEditDeptHead(dept.head || '');
+    setEditDeptDesc(dept.description || '');
+  };
+
+  const handleCancelEditDept = () => {
+    setEditingDeptId(null);
+    setEditDeptName('');
+    setEditDeptHead('');
+    setEditDeptDesc('');
+  };
+
+  const handleSaveEditDept = async (deptId: string) => {
+    const trimmedName = editDeptName.trim();
+    if (!trimmedName) {
+      showToast('Department name cannot be empty.', 'error');
+      return;
+    }
+    const updatedDept: Department = {
+      id: deptId,
+      name: trimmedName,
+      head: editDeptHead.trim() || 'Department Lead',
+      description: editDeptDesc.trim() || 'Department unit',
+    };
+    const updated = depts.map((d) => (d.id === deptId ? updatedDept : d));
+    setDepts(updated);
+    handleCancelEditDept();
+    if (onUpdateDepartment) {
+      await onUpdateDepartment(updatedDept);
+    } else {
+      onSaveDepartments(updated);
+      showToast('Department updated successfully!', 'success');
+    }
+  };
+
+  const handleDeleteDept = async (id: string) => {
     const updated = depts.filter((d) => d.id !== id);
     setDepts(updated);
-    onSaveDepartments(updated);
-    showToast('Department removed successfully!', 'success');
+    if (editingDeptId === id) {
+      handleCancelEditDept();
+    }
+    if (onDeleteDepartment) {
+      await onDeleteDepartment(id);
+    } else {
+      onSaveDepartments(updated);
+      showToast('Department removed successfully!', 'success');
+    }
   };
 
   const handleTestAndSaveIntegrations = async (e: React.FormEvent) => {
@@ -255,6 +327,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const supabaseActive = isSupabaseConfigured(activeConfigForBadges);
   const sheetsActive = isGoogleSheetsConfigured(activeConfigForBadges);
   const usingCustomOverrides = hasCustomIntegrationOverrides(activeConfigForBadges);
+  const unifiedSupabaseSql = `${SUPABASE_SCHEMA_SQL}\n\n${EMPLOYEE_PAYOUT_COLUMNS_SQL}\n\n${ATTENDANCE_LOCATION_COLUMNS_SQL}\n\n${APPLICATIONS_TABLE_SQL}\n\n${SALARY_PAYMENTS_TABLE_SQL}\n\n${WORKSPACE_SYNC_SQL}`;
+  const tableStatusItems = tableStatuses
+    ? [
+        { key: 'employees', label: 'employees', ok: tableStatuses.employees },
+        { key: 'attendance', label: 'attendance', ok: tableStatuses.attendance },
+        { key: 'salaryPayments', label: 'salary_payments', ok: tableStatuses.salaryPayments },
+        { key: 'departments', label: 'departments', ok: tableStatuses.departments },
+        { key: 'companySettings', label: 'company_settings', ok: tableStatuses.companySettings },
+        { key: 'offerLetters', label: 'offer_letters', ok: tableStatuses.offerLetters },
+        { key: 'applications', label: 'applications', ok: tableStatuses.applications },
+      ]
+    : [];
+  const missingTablesCount = tableStatusItems.filter((t) => !t.ok).length;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5 sm:space-y-6">
@@ -335,6 +420,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <AlertCircle className="w-4 h-4 shrink-0" />
             )}
             <span>{integrationStatus.message}</span>
+          </div>
+        )}
+
+        {supabaseActive && tableStatuses && (
+          <div className="p-3.5 rounded-lg border border-slate-200/80 bg-slate-50/70 space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold text-slate-800">
+                  Cross-Device Supabase Table Status
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {missingTablesCount === 0
+                    ? 'All tables are live and syncing across devices.'
+                    : `${missingTablesCount} table(s) need SQL setup below before syncing across devices.`}
+                </p>
+              </div>
+              {onSyncWorkspaceToSupabase && (
+                <button
+                  type="button"
+                  onClick={() => void onSyncWorkspaceToSupabase()}
+                  disabled={isSyncingWorkspace}
+                  className="h-8 px-3 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 disabled:opacity-60 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {isSyncingWorkspace ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isSyncingWorkspace ? 'Syncing...' : 'Sync Local Data to Supabase'}</span>
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {tableStatusItems.map((item) => (
+                <span
+                  key={item.key}
+                  className={`inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded-md border ${
+                    item.ok
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {item.ok ? (
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-3 h-3 shrink-0" />
+                  )}
+                  <span>{item.label}</span>
+                  <span className="font-sans font-semibold">
+                    {item.ok ? 'Live' : 'Needs SQL'}
+                  </span>
+                </span>
+              ))}
+            </div>
           </div>
         )}
 
@@ -453,26 +592,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {showSetupGuide && (
           <div className="pt-4 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="bg-slate-900 text-slate-100 rounded-lg p-4 space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-indigo-300">
-                  1. Supabase SQL Schema (employees, attendance, applications &amp; salary)
+                  1. Complete Supabase SQL Schema (All Cross-Device Tables)
                 </span>
                 <button
                   type="button"
-                  onClick={() =>
-                    handleCopySnippet(
-                      'Supabase SQL',
-                      `${SUPABASE_SCHEMA_SQL}\n\n${APPLICATIONS_TABLE_SQL}\n\n${SALARY_PAYMENTS_TABLE_SQL}`
-                    )
-                  }
-                  className="text-[11px] bg-slate-800 hover:bg-slate-700 text-white px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer"
+                  onClick={() => handleCopySnippet('Supabase SQL', unifiedSupabaseSql)}
+                  className="text-[11px] bg-slate-800 hover:bg-slate-700 text-white px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <Copy className="w-3 h-3" />
                   <span>Copy SQL</span>
                 </button>
               </div>
               <pre className="text-[11px] font-mono text-slate-300 overflow-x-auto max-h-48 leading-relaxed">
-                {`${SUPABASE_SCHEMA_SQL}\n\n${APPLICATIONS_TABLE_SQL}\n\n${SALARY_PAYMENTS_TABLE_SQL}`}
+                {unifiedSupabaseSql}
               </pre>
             </div>
 
@@ -715,26 +849,91 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </h3>
             </div>
 
-            <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto pr-1">
-              {depts.map((d) => (
-                <div key={d.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900 truncate">{d.name}</p>
-                    <p className="text-xs text-slate-500 truncate">
-                      {d.description} · Head: {d.head}
-                    </p>
+            <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto pr-1">
+              {depts.map((d) => {
+                const isEditing = editingDeptId === d.id;
+                if (isEditing) {
+                  return (
+                    <div key={d.id} className="py-3 space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          aria-label="Edit department name"
+                          placeholder="Department Name"
+                          value={editDeptName}
+                          onChange={(e) => setEditDeptName(e.target.value)}
+                          className="h-8 bg-slate-50 border border-slate-300 text-xs rounded-lg px-2.5 outline-none focus:border-indigo-500"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Edit department head"
+                          placeholder="Department Head"
+                          value={editDeptHead}
+                          onChange={(e) => setEditDeptHead(e.target.value)}
+                          className="h-8 bg-slate-50 border border-slate-300 text-xs rounded-lg px-2.5 outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          aria-label="Edit department description"
+                          placeholder="Description"
+                          value={editDeptDesc}
+                          onChange={(e) => setEditDeptDesc(e.target.value)}
+                          className="flex-1 h-8 bg-slate-50 border border-slate-300 text-xs rounded-lg px-2.5 outline-none focus:border-indigo-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveEditDept(d.id)}
+                          aria-label={`Save department ${d.name}`}
+                          className="h-8 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Save</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelEditDept}
+                          aria-label="Cancel editing department"
+                          className="h-8 w-8 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={d.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 truncate">{d.name}</p>
+                      <p className="text-xs text-slate-500 truncate">
+                        {d.description} · Head: {d.head}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditDept(d)}
+                        aria-label={`Edit department ${d.name}`}
+                        className="w-8 h-8 rounded-lg hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 flex items-center justify-center transition-colors cursor-pointer"
+                        title="Edit Department"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteDept(d.id)}
+                        aria-label={`Delete department ${d.name}`}
+                        className="w-8 h-8 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                        title="Delete Department"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteDept(d.id)}
-                    aria-label={`Delete department ${d.name}`}
-                    className="w-8 h-8 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                    title="Delete Department"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <form onSubmit={handleAddDept} className="space-y-2.5 pt-3 border-t border-slate-100">

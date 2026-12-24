@@ -1,4 +1,5 @@
 import { Employee, AttendanceRecord, Department, CompanySettings } from '../types';
+import { getLocalDateString } from '../utils/dateUtils';
 
 export const INITIAL_DEPARTMENTS: Department[] = [
   { id: 'd1', name: 'Engineering', description: 'Software engineering, QA, and infrastructure', head: 'Department Lead' },
@@ -22,10 +23,8 @@ export const INITIAL_SETTINGS: CompanySettings = {
   timezone: 'Asia/Dhaka (BST)',
 };
 
-export const getDateString = (daysAgo: number = 0): string => {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return d.toISOString().split('T')[0];
+export const getDateString = (daysAgo: number = 0, timezone?: string): string => {
+  return getLocalDateString(daysAgo, timezone || INITIAL_SETTINGS.timezone);
 };
 
 export const generateInitialAttendance = (): AttendanceRecord[] => {
